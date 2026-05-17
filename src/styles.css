@@ -1,0 +1,692 @@
+:root {
+  color: #191f28;
+  background: #f4f7fb;
+  font-family:
+    Inter, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: #f4f7fb;
+}
+
+button {
+  font: inherit;
+}
+
+.app {
+  width: 100%;
+  max-width: 480px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 16px 16px 36px;
+}
+
+.app--loading {
+  display: grid;
+  place-items: center;
+}
+
+.loadingMark {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  color: #4e5968;
+  background: #ffffff;
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgba(78, 89, 104, 0.16);
+}
+
+.coinTowerApp {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(180, 193, 207, 0.34), transparent 260px),
+    linear-gradient(180deg, #f8fbff 0%, #edf2f7 56%, #fbfcfe 100%);
+}
+
+.towerHero {
+  padding: 22px 18px 18px;
+  color: #191f28;
+  background: linear-gradient(180deg, #ffffff, #f9fbfd 72%);
+  border: 1px solid rgba(139, 149, 161, 0.28);
+  border-radius: 8px;
+  box-shadow: 0 18px 36px rgba(78, 89, 104, 0.12);
+}
+
+.heroTop {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #6b7684;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  max-width: 320px;
+  font-size: 25px;
+  line-height: 1.24;
+  letter-spacing: 0;
+}
+
+.heroIcon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  color: #3b4654;
+  background: #edf2f7;
+  border: 1px solid rgba(78, 89, 104, 0.12);
+  border-radius: 8px;
+}
+
+.towerStage {
+  display: grid;
+  justify-items: center;
+  margin-top: 22px;
+}
+
+.speech {
+  position: relative;
+  z-index: 4;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  padding: 12px 14px;
+  color: #333d4b;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(78, 89, 104, 0.12);
+}
+
+.speech::after {
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  content: "";
+  background: #ffffff;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.speech svg {
+  color: #4e5968;
+}
+
+.speech span {
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.towerVisual {
+  position: relative;
+  display: grid;
+  width: 210px;
+  height: 198px;
+  place-items: end center;
+  margin-top: 18px;
+  overflow: visible;
+}
+
+.fallingSilverCoin {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  background:
+    radial-gradient(circle at 35% 28%, #ffffff 0 18%, transparent 19%),
+    radial-gradient(circle at 50% 50%, #f9fbfd 0 42%, #c6d0dc 43% 70%, #7e8996 71%);
+  border: 3px solid #7e8996;
+  border-radius: 50%;
+  box-shadow: 0 5px 10px rgba(78, 89, 104, 0.18);
+  transform: translateX(-50%);
+  animation-name: coinDrop;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-iteration-count: infinite;
+}
+
+.fallingSilverCoin::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: rgba(51, 61, 75, 0.76);
+  content: "₩";
+}
+
+.coinTower {
+  position: absolute;
+  bottom: 10px;
+  left: 26px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 5px;
+}
+
+.coinTower span {
+  position: relative;
+  display: block;
+  width: calc(128px - var(--n, 0px));
+  height: 22px;
+  border: 2px solid #7e8996;
+  border-radius: 999px;
+  background:
+    radial-gradient(ellipse at 50% 15%, rgba(255, 255, 255, 0.92) 0 18%, transparent 20%),
+    linear-gradient(180deg, #ffffff 0%, #d9e0e8 38%, #aeb8c4 62%, #7e8996 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.74),
+    inset 0 -4px 0 rgba(78, 89, 104, 0.18),
+    0 5px 0 rgba(78, 89, 104, 0.12);
+}
+
+.coinTower span:nth-child(1) { --n: 0px; }
+.coinTower span:nth-child(2) { --n: 6px; }
+.coinTower span:nth-child(3) { --n: 12px; }
+.coinTower span:nth-child(4) { --n: 18px; }
+.coinTower span:nth-child(5) { --n: 24px; }
+.coinTower span:nth-child(6) { --n: 30px; }
+.coinTower span:nth-child(7) { --n: 36px; }
+
+.coinTower span::before {
+  position: absolute;
+  inset: 3px 8px 5px;
+  content: "";
+  border: 1px solid rgba(78, 89, 104, 0.38);
+  border-radius: 999px;
+}
+
+.coinTower span::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  color: rgba(51, 61, 75, 0.76);
+  font-size: 12px;
+  font-weight: 900;
+  content: "₩";
+  background: rgba(255, 255, 255, 0.48);
+  border-radius: 999px;
+  transform: translate(-50%, -52%);
+}
+
+.coinTower .goldCoinLayer {
+  border-color: #a96800;
+  background:
+    radial-gradient(ellipse at 50% 15%, rgba(255, 255, 255, 0.88) 0 18%, transparent 20%),
+    linear-gradient(180deg, #fff2a8 0%, #ffd45c 38%, #f5a400 60%, #c97a00 100%);
+}
+
+.coinTower .goldCoinLayer::before {
+  border-color: rgba(141, 87, 0, 0.42);
+}
+
+.coinTower .goldCoinLayer::after {
+  color: rgba(101, 62, 0, 0.76);
+  background: rgba(255, 225, 111, 0.58);
+}
+
+.apprentice {
+  position: absolute;
+  right: 22px;
+  bottom: 2px;
+  z-index: 3;
+  width: 58px;
+  height: 70px;
+  animation: apprenticeWork 3.2s ease-in-out infinite;
+}
+
+.apprenticeHead {
+  position: absolute;
+  top: 7px;
+  left: 15px;
+  width: 29px;
+  height: 27px;
+  background: #f0c9a0;
+  border: 3px solid #6b4b24;
+  border-radius: 999px;
+  box-shadow: 0 -10px 0 #4e5968;
+}
+
+.apprenticeHead::after {
+  position: absolute;
+  top: 9px;
+  right: 7px;
+  width: 4px;
+  height: 4px;
+  content: "";
+  background: #191f28;
+  border-radius: 999px;
+}
+
+.apprenticeBody {
+  position: absolute;
+  bottom: 2px;
+  left: 10px;
+  width: 37px;
+  height: 34px;
+  background: linear-gradient(180deg, #3182f6, #1b64da);
+  border: 3px solid #334155;
+  border-radius: 10px 10px 8px 8px;
+}
+
+.apprenticeTool {
+  position: absolute;
+  top: 28px;
+  right: 0;
+  z-index: 4;
+  width: 5px;
+  height: 30px;
+  background: #6b7684;
+  border-radius: 999px;
+  transform: rotate(-28deg);
+}
+
+.apprenticeTool::before {
+  position: absolute;
+  top: -5px;
+  left: -8px;
+  width: 20px;
+  height: 8px;
+  content: "";
+  background: #3b4654;
+  border-radius: 4px;
+}
+
+@keyframes coinDrop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.75) rotate(-18deg);
+  }
+
+  8% {
+    opacity: 1;
+  }
+
+  52% {
+    opacity: 1;
+    transform: translate(-50%, 94px) scale(1) rotate(120deg);
+  }
+
+  58% {
+    opacity: 0;
+    transform: translate(-50%, 104px) scale(0.9) rotate(145deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 104px) scale(0.9) rotate(145deg);
+  }
+}
+
+@keyframes apprenticeWork {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.towerStats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.towerStats div {
+  padding: 14px;
+  background: #f3f6fa;
+  border: 1px solid rgba(139, 149, 161, 0.2);
+  border-radius: 8px;
+}
+
+.towerStats span {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: #6b7684;
+}
+
+.towerStats strong {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.progressBlock {
+  margin: 18px 0;
+}
+
+.progressLabel {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 9px;
+  font-size: 13px;
+  color: #4e5968;
+}
+
+.progressTrack {
+  overflow: hidden;
+  height: 10px;
+  background: #dfe6ee;
+  border-radius: 999px;
+}
+
+.progressFill {
+  height: 100%;
+  background: linear-gradient(90deg, #7e8996, #3182f6);
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+
+.boostGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.boostCard {
+  position: relative;
+  display: grid;
+  min-height: 152px;
+  gap: 8px;
+  justify-items: center;
+  padding: 18px 12px;
+  color: #191f28;
+  text-align: center;
+  background: #ffffff;
+  border: 1px solid #e5e8eb;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(78, 89, 104, 0.1);
+}
+
+.boostCard:disabled {
+  color: #8b95a1;
+  background: #f8fafc;
+}
+
+.boostCard--gold {
+  border-color: rgba(240, 140, 0, 0.22);
+}
+
+.adBadge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 6px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  background: #3182f6;
+  border-radius: 5px;
+}
+
+.boostIcon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  color: #8a5b00;
+  background: linear-gradient(180deg, #fff7d1, #ffe28a);
+  border-radius: 8px;
+}
+
+.boostCard strong {
+  font-size: 17px;
+}
+
+.boostCard small {
+  min-height: 34px;
+  color: #6b7684;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.missionList {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.missionRow,
+.completeCard,
+.history,
+.nativeAdMock,
+.bannerAdMock {
+  background: #ffffff;
+  border: 1px solid #e5e8eb;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(78, 89, 104, 0.08);
+}
+
+.missionRow {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 82px;
+  padding: 14px;
+}
+
+.missionIcon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: #4e5968;
+  background: #edf2f7;
+  border-radius: 8px;
+}
+
+.missionRow h2,
+.completeCard h2,
+.sectionTitle h2 {
+  font-size: 16px;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+.missionRow p,
+.completeCard p,
+.empty,
+.nativeAdMock p,
+.bannerAdMock p {
+  margin-top: 4px;
+  color: #6b7684;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.completeCard {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding: 16px;
+}
+
+.completeCard > div {
+  display: flex;
+  min-width: 0;
+  gap: 12px;
+  align-items: center;
+}
+
+.completeCard svg {
+  flex: 0 0 auto;
+  color: #00a878;
+}
+
+.nativeAdMock {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 14px;
+  padding: 16px;
+  border-style: dashed;
+}
+
+.nativeAdMock span,
+.bannerAdMock span {
+  flex: 0 0 auto;
+  padding: 4px 7px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  background: #3182f6;
+  border-radius: 5px;
+}
+
+.nativeAdMock strong {
+  font-size: 15px;
+}
+
+.history {
+  margin-top: 14px;
+  padding: 16px;
+}
+
+.sectionTitle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #333d4b;
+}
+
+.sectionTitle svg {
+  color: #8b95a1;
+}
+
+.history ul {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  margin: 14px 0 0;
+  list-style: none;
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  color: #4e5968;
+  font-size: 14px;
+}
+
+.history li svg {
+  color: #00a878;
+}
+
+.history li b {
+  color: #191f28;
+}
+
+.bannerAdMock {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  margin-top: 14px;
+  border-style: dashed;
+}
+
+.toast {
+  position: fixed;
+  right: 16px;
+  bottom: 18px;
+  left: 16px;
+  z-index: 10;
+  display: grid;
+  gap: 3px;
+  max-width: 448px;
+  padding: 14px 16px;
+  margin: 0 auto;
+  color: #ffffff;
+  background: rgba(25, 31, 40, 0.94);
+  border-radius: 8px;
+  box-shadow: 0 14px 30px rgba(25, 31, 40, 0.24);
+}
+
+.toast strong {
+  font-size: 14px;
+}
+
+.toast span {
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 13px;
+}
+
+@media (max-width: 360px) {
+  .app {
+    padding: 12px 10px 28px;
+  }
+
+  .towerHero {
+    padding: 20px 14px 16px;
+  }
+
+  h1 {
+    font-size: 22px;
+  }
+
+  .speech span {
+    white-space: normal;
+  }
+
+  .towerVisual {
+    width: 194px;
+  }
+
+  .coinTower {
+    left: 16px;
+  }
+
+  .boostGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .missionRow {
+    grid-template-columns: 38px minmax(0, 1fr);
+  }
+
+  .missionRow button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
