@@ -7,7 +7,7 @@ export default defineConfig({
   // SDK 3.x는 앱 이름(동전쌓기)과 아이콘을 콘솔 앱 정보에서 가져온다. 설정 파일에는 넣지 않는다.
   // brand는 deprecated지만 TDSMobileAITProvider가 primaryColor를 읽어 버튼 색을 정하므로 남긴다.
   brand: {
-    primaryColor: '#4E5968',
+    primaryColor: '#3182F6',
   },
 
   webView: {},

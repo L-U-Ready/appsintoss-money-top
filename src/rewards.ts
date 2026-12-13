@@ -398,6 +398,10 @@ export function getGoldenFloorCoins() {
   return rewards[Math.floor(Math.random() * rewards.length)];
 }
 
+export function getTowerLevels() {
+  return LEVELS;
+}
+
 export function getCurrentLevel(coins: number) {
   return [...LEVELS].reverse().find((level) => coins >= level.minCoins) ?? LEVELS[0];
 }
