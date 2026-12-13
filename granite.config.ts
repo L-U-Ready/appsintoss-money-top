@@ -3,9 +3,9 @@ import { defineConfig } from '@apps-in-toss/web-framework/config';
 export default defineConfig({
   appName: 'coin-tower',
   brand: {
-    displayName: '동전탑',
+    displayName: '동전쌓기',
     primaryColor: '#4E5968',
-    icon: '',
+    icon: 'https://static.toss.im/appsintoss/30535/f289da41-226d-4d17-b91a-4e1e312f2adb.png',
   },
   web: {
     host: 'localhost',
@@ -17,4 +17,7 @@ export default defineConfig({
   },
   permissions: [],
   outdir: 'dist',
+  webViewProps: {
+    type: 'partner',
+  },
 });

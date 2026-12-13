@@ -7,9 +7,12 @@ import {
   getNextCoinRemainingMs as getWobbleNextCoinRemainingMs,
   getObstacleSafeRemainingMinutes,
   getPendingCoins as getWobblePendingCoins,
+  isApprenticeEventExpired,
   isObstacleSafe,
+  isNegativeApprenticeEvent,
   resolveObstacleEvent,
 } from './reward-events';
+import { createId } from './id';
 
 export type RewardReason =
   | 'claim'
@@ -17,6 +20,7 @@ export type RewardReason =
   | 'golden_floor'
   | 'wobble_cleared'
   | 'friend_invite'
+  | 'tower_exchanged'
   | 'tower_completed';
 
 export type RewardLedgerItem = {
@@ -48,6 +52,7 @@ export type RewardState = {
   openedGoldenFloorToday: boolean;
   invitedToday: boolean;
   completedTowers: number;
+  towerExchangeCount: number;
   ledger: RewardLedgerItem[];
 };
 
@@ -63,18 +68,20 @@ type LegacyRewardState = Partial<RewardState> & {
   boostUntil?: string | null;
   catSafeUntil?: string | null;
   catEventActive?: boolean;
+  towerExchangeCount?: number;
   ledger?: RewardLedgerItem[];
 };
 
 const STORAGE_PREFIX = 'coin-tower:state:';
-const DEFAULT_TOWER_GOAL = 10000;
+const DEFAULT_TOWER_GOAL = 1000;
+const TOWER_BREAK_EXCHANGE_COUNT = 5;
 const STEADY_HOURS = 1;
 const TEACHING_BONUS = 120;
 const LEVELS: TowerLevel[] = [
-  { name: '작은 동전탑', minCoins: 0, nextCoins: 2500 },
-  { name: '든든한 동전탑', minCoins: 2500, nextCoins: 5000 },
-  { name: '높아진 동전탑', minCoins: 5000, nextCoins: 8000 },
-  { name: '빛나는 동전탑', minCoins: 8000, nextCoins: null },
+  { name: '새 동전탑', minCoins: 0, nextCoins: 250 },
+  { name: '작은 동전탑', minCoins: 250, nextCoins: 500 },
+  { name: '든든한 동전탑', minCoins: 500, nextCoins: 800 },
+  { name: '빛나는 동전탑', minCoins: 800, nextCoins: null },
 ];
 
 export function createInitialState(userHash: string): RewardState {
@@ -92,6 +99,7 @@ export function createInitialState(userHash: string): RewardState {
     openedGoldenFloorToday: false,
     invitedToday: false,
     completedTowers: 0,
+    towerExchangeCount: 0,
     ledger: [],
   };
 }
@@ -112,7 +120,7 @@ export async function loadRewardState(userHash: string): Promise<RewardState> {
   const next: RewardState = {
     userHash,
     coins: saved.coins ?? 0,
-    towerGoal: saved.towerGoal ?? saved.jarGoal ?? DEFAULT_TOWER_GOAL,
+    towerGoal: DEFAULT_TOWER_GOAL,
     streak: getNextStreak(saved.lastVisitDate ?? null, saved.streak ?? 1),
     lastVisitDate: today,
     lastClaimedAt: saved.lastClaimedAt ?? new Date().toISOString(),
@@ -123,11 +131,16 @@ export async function loadRewardState(userHash: string): Promise<RewardState> {
     openedGoldenFloorToday: ledger.some((item) => item.rewardKey === `${today}:golden_floor`),
     invitedToday: ledger.some((item) => item.rewardKey === `${today}:friend_invite`),
     completedTowers: saved.completedTowers ?? saved.completedJars ?? 0,
+    towerExchangeCount: saved.towerExchangeCount ?? 0,
     ledger,
   };
   const resolvedEvent = resolveObstacleEvent(next, !hasApprenticeEventMarker && saved.catEventActive === true);
   next.apprenticeEvent = resolvedEvent.apprenticeEvent;
   next.apprenticeEventStartedAt = resolvedEvent.apprenticeEventStartedAt;
+  if (isApprenticeEventExpired(next) || (isObstacleSafe(next) && isNegativeApprenticeEvent(next.apprenticeEvent))) {
+    next.apprenticeEvent = null;
+    next.apprenticeEventStartedAt = null;
+  }
 
   if (
     next.lastVisitDate !== saved.lastVisitDate ||
@@ -154,16 +167,23 @@ export async function grantReward(
     return { state, granted: false };
   }
 
+  const availableCoins = Math.max(state.towerGoal - state.coins, 0);
+  const appliedAmount = reward.amount > 0 ? Math.min(reward.amount, availableCoins) : reward.amount;
+  if (reward.amount > 0 && appliedAmount <= 0) {
+    return { state, granted: false };
+  }
+
   const item: RewardLedgerItem = {
     ...reward,
-    id: crypto.randomUUID(),
+    amount: appliedAmount,
+    id: createId(),
     userHash: state.userHash,
     createdAt: new Date().toISOString(),
   };
 
   const next: RewardState = {
     ...state,
-    coins: Math.min(state.coins + reward.amount, state.towerGoal),
+    coins: state.coins + appliedAmount,
     openedGoldenFloorToday: state.openedGoldenFloorToday || reward.reason === 'golden_floor',
     invitedToday: state.invitedToday || reward.reason === 'friend_invite',
     ledger: [item, ...state.ledger].slice(0, 40),
@@ -174,34 +194,44 @@ export async function grantReward(
 }
 
 export async function claimAccumulatedCoins(state: RewardState) {
-  const pending = getPendingCoins(state);
+  const now = Date.now();
+  const pending = getPendingCoins(state, now);
   const bonus = state.teachingBonus;
   if (pending + bonus <= 0) {
     return { state, claimed: 0 };
   }
 
-  const amount = pending + bonus;
+  const availableCoins = Math.max(state.towerGoal - state.coins, 0);
+  const pendingAmount = Math.min(pending, availableCoins);
+  const bonusAmount = Math.min(bonus, Math.max(availableCoins - pendingAmount, 0));
+  const appliedAmount = pendingAmount + bonusAmount;
+  if (appliedAmount <= 0) {
+    return { state, claimed: 0 };
+  }
+
+  const createdAt = new Date(now).toISOString();
+  const lastClaimedAt = pendingAmount > 0 ? getRemainderPreservingClaimedAt(state, now) : state.lastClaimedAt;
   const item: RewardLedgerItem = {
-    id: crypto.randomUUID(),
+    id: createId(),
     userHash: state.userHash,
-    reason: bonus > 0 ? 'masters_teaching' : 'claim',
-    rewardKey: `${new Date().toISOString()}:${bonus > 0 ? 'masters_teaching' : 'claim'}`,
-    amount,
-    createdAt: new Date().toISOString(),
+    reason: bonusAmount > 0 ? 'masters_teaching' : 'claim',
+    rewardKey: `${createdAt}:${bonusAmount > 0 ? 'masters_teaching' : 'claim'}`,
+    amount: appliedAmount,
+    createdAt,
   };
 
   const next: RewardState = {
     ...state,
-    coins: Math.min(state.coins + amount, state.towerGoal),
-    lastClaimedAt: new Date().toISOString(),
-    teachingBonus: 0,
+    coins: state.coins + appliedAmount,
+    lastClaimedAt,
+    teachingBonus: bonus - bonusAmount,
     apprenticeEvent: null,
     apprenticeEventStartedAt: null,
     ledger: [item, ...state.ledger].slice(0, 40),
   };
 
   await saveRewardState(next);
-  return { state: next, claimed: amount };
+  return { state: next, claimed: appliedAmount };
 }
 
 export async function receiveMastersTeaching(state: RewardState) {
@@ -217,10 +247,10 @@ export async function receiveMastersTeaching(state: RewardState) {
 export async function steadyTowerWithAd(state: RewardState) {
   const steadyUntil = new Date(Date.now() + STEADY_HOURS * 60 * 60 * 1000).toISOString();
   const item: RewardLedgerItem = {
-    id: crypto.randomUUID(),
+    id: createId(),
     userHash: state.userHash,
     reason: 'wobble_cleared',
-    rewardKey: `${getTodayKey()}:wobble_cleared:${crypto.randomUUID()}`,
+    rewardKey: `${getTodayKey()}:wobble_cleared:${createId()}`,
     amount: 0,
     createdAt: new Date().toISOString(),
   };
@@ -238,15 +268,22 @@ export async function steadyTowerWithAd(state: RewardState) {
 }
 
 export async function completeTower(state: RewardState) {
+  return exchangeTowerForReward(state);
+}
+
+export async function exchangeTowerForReward(state: RewardState) {
   if (state.coins < state.towerGoal) {
-    return { state, completed: false };
+    return { state, exchanged: false, broke: false };
   }
 
+  const nextExchangeCount = state.towerExchangeCount + 1;
+  const broke = nextExchangeCount % TOWER_BREAK_EXCHANGE_COUNT === 0;
+
   const item: RewardLedgerItem = {
-    id: crypto.randomUUID(),
+    id: createId(),
     userHash: state.userHash,
-    reason: 'tower_completed',
-    rewardKey: `${getTodayKey()}:tower_completed:${crypto.randomUUID()}`,
+    reason: 'tower_exchanged',
+    rewardKey: `${getTodayKey()}:tower_exchanged:${createId()}`,
     amount: state.towerGoal,
     createdAt: new Date().toISOString(),
   };
@@ -255,40 +292,50 @@ export async function completeTower(state: RewardState) {
     ...state,
     coins: 0,
     completedTowers: state.completedTowers + 1,
-    towerGoal: Math.round(state.towerGoal * 1.15),
+    towerGoal: DEFAULT_TOWER_GOAL,
+    towerExchangeCount: nextExchangeCount,
+    apprenticeEvent: null,
+    apprenticeEventStartedAt: null,
     ledger: [item, ...state.ledger].slice(0, 40),
   };
 
   await saveRewardState(next);
-  return { state: next, completed: true };
+  return { state: next, exchanged: true, broke };
 }
 
-export function getPendingCoins(state: RewardState) {
-  return getWobblePendingCoins(state);
+export function getPendingCoins(state: RewardState, now?: number) {
+  return getWobblePendingCoins(state, now);
 }
 
-export function getNextCoinRemainingMs(state: RewardState) {
-  return getWobbleNextCoinRemainingMs(state);
+function getRemainderPreservingClaimedAt(state: RewardState, now: number) {
+  const elapsedMs = now - new Date(state.lastClaimedAt).getTime();
+  const intervalMs = getCoinDropIntervalMs(state);
+  const remainderMs = elapsedMs % intervalMs;
+  return new Date(now - remainderMs).toISOString();
 }
 
-export function getCoinDropIntervalMs(state: RewardState) {
-  return getWobbleCoinDropIntervalMs(state);
+export function getNextCoinRemainingMs(state: RewardState, now?: number) {
+  return getWobbleNextCoinRemainingMs(state, now);
 }
 
-export function getHourlyCoins(state: RewardState) {
-  return getWobbleHourlyCoins(state);
+export function getCoinDropIntervalMs(state: RewardState, now?: number) {
+  return getWobbleCoinDropIntervalMs(state, now);
 }
 
-export function isTowerSteady(state: RewardState) {
-  return isObstacleSafe(state);
+export function getHourlyCoins(state: RewardState, now?: number) {
+  return getWobbleHourlyCoins(state, now);
 }
 
-export function getTowerSteadyRemainingMinutes(state: RewardState) {
-  return getObstacleSafeRemainingMinutes(state);
+export function isTowerSteady(state: RewardState, now?: number) {
+  return isObstacleSafe(state, now);
 }
 
-export function getCurrentApprenticeEvent(state: RewardState) {
-  return getActiveObstacleEvent(state);
+export function getTowerSteadyRemainingMinutes(state: RewardState, now?: number) {
+  return getObstacleSafeRemainingMinutes(state, now);
+}
+
+export function getCurrentApprenticeEvent(state: RewardState, now?: number) {
+  return getActiveObstacleEvent(state, now);
 }
 
 export function getTeachingBonus() {
@@ -306,6 +353,11 @@ export function getCurrentLevel(coins: number) {
 
 export function getTowerProgress(state: RewardState) {
   return Math.min((state.coins / state.towerGoal) * 100, 100);
+}
+
+export function getTowerBreakRemainingCount(state: RewardState) {
+  const remainder = state.towerExchangeCount % TOWER_BREAK_EXCHANGE_COUNT;
+  return remainder === 0 ? TOWER_BREAK_EXCHANGE_COUNT : TOWER_BREAK_EXCHANGE_COUNT - remainder;
 }
 
 export function getTodayKey() {

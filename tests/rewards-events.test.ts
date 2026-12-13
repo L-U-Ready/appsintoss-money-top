@@ -19,10 +19,10 @@ const praiseState = resolveObstacleEventForTest(baseState, 'masters_praise', now
 const nervousState = resolveObstacleEventForTest(baseState, 'nervous', now);
 const wobbleState = resolveObstacleEventForTest(baseState, 'wobble', now);
 
-assert.equal(getActiveObstacleEvent(focusedState), 'focused');
-assert.equal(getActiveObstacleEvent(praiseState), 'masters_praise');
-assert.equal(getActiveObstacleEvent(nervousState), 'nervous');
-assert.equal(getActiveObstacleEvent(wobbleState), 'wobble');
+assert.equal(getActiveObstacleEvent(focusedState, now), 'focused');
+assert.equal(getActiveObstacleEvent(praiseState, now), 'masters_praise');
+assert.equal(getActiveObstacleEvent(nervousState, now), 'nervous');
+assert.equal(getActiveObstacleEvent(wobbleState, now), 'wobble');
 
 assert.equal(isNegativeApprenticeEvent('focused'), false);
 assert.equal(isNegativeApprenticeEvent('masters_praise'), false);

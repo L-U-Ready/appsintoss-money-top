@@ -3,6 +3,7 @@ export type ApprenticeEvent = 'focused' | 'masters_praise' | 'nervous' | 'wobble
 export type RewardState = {
   lastClaimedAt: string;
   apprenticeEvent: ApprenticeEvent | null;
+  apprenticeEventStartedAt?: string | null;
   steadyUntil: string | null;
 };
 
@@ -13,16 +14,21 @@ const PRAISE_BONUS_COINS = 30;
 const NORMAL_COIN_DROP_INTERVAL_MS = 5 * 60 * 1000;
 const NERVOUS_COIN_DROP_INTERVAL_MS = 8 * 60 * 1000;
 const MAX_ACCUMULATION_HOURS = 12;
+const APPRENTICE_EVENT_DURATION_MS = 30 * 60 * 1000;
 const APPRENTICE_EVENT_CHANCE = 0.25;
 const EVENTS: ApprenticeEvent[] = ['focused', 'masters_praise', 'nervous', 'wobble'];
 const STEADY_EVENTS: ApprenticeEvent[] = ['focused', 'masters_praise'];
 
-export function getActiveObstacleEvent(state: RewardState) {
+export function getActiveObstacleEvent(state: RewardState, now = Date.now()) {
   if (state.apprenticeEvent == null) {
     return null;
   }
 
-  if (isObstacleSafe(state) && isNegativeApprenticeEvent(state.apprenticeEvent)) {
+  if (isApprenticeEventExpired(state, now)) {
+    return null;
+  }
+
+  if (isObstacleSafe(state, now) && isNegativeApprenticeEvent(state.apprenticeEvent)) {
     return null;
   }
 
@@ -33,29 +39,37 @@ export function isNegativeApprenticeEvent(event: ApprenticeEvent | null) {
   return event === 'nervous' || event === 'wobble';
 }
 
+export function isApprenticeEventExpired(state: RewardState, now = Date.now()) {
+  if (state.apprenticeEvent == null || state.apprenticeEventStartedAt == null) {
+    return false;
+  }
+
+  return now - new Date(state.apprenticeEventStartedAt).getTime() >= APPRENTICE_EVENT_DURATION_MS;
+}
+
 export function getPendingCoins(state: RewardState, now = Date.now()) {
   const elapsedMs = now - new Date(state.lastClaimedAt).getTime();
   const maxElapsedMs = MAX_ACCUMULATION_HOURS * 60 * 60 * 1000;
   const elapsedForRewardMs = Math.min(elapsedMs, maxElapsedMs);
-  const trips = Math.floor(elapsedForRewardMs / getCoinDropIntervalMs(state));
-  const activeEvent = getActiveObstacleEvent(state);
+  const trips = Math.floor(elapsedForRewardMs / getCoinDropIntervalMs(state, now));
+  const activeEvent = getActiveObstacleEvent(state, now);
   const eventBonus = activeEvent === 'masters_praise' && trips > 0 ? PRAISE_BONUS_COINS : 0;
   return trips * getCoinsPerTrip(activeEvent) + eventBonus;
 }
 
 export function getNextCoinRemainingMs(state: RewardState, now = Date.now()) {
   const elapsedMs = now - new Date(state.lastClaimedAt).getTime();
-  const intervalMs = getCoinDropIntervalMs(state);
+  const intervalMs = getCoinDropIntervalMs(state, now);
   const remainder = elapsedMs % intervalMs;
   return remainder === 0 ? intervalMs : intervalMs - remainder;
 }
 
-export function getCoinDropIntervalMs(state: RewardState) {
-  return getActiveObstacleEvent(state) === 'nervous' ? NERVOUS_COIN_DROP_INTERVAL_MS : NORMAL_COIN_DROP_INTERVAL_MS;
+export function getCoinDropIntervalMs(state: RewardState, now = Date.now()) {
+  return getActiveObstacleEvent(state, now) === 'nervous' ? NERVOUS_COIN_DROP_INTERVAL_MS : NORMAL_COIN_DROP_INTERVAL_MS;
 }
 
-export function getHourlyCoins(state: RewardState) {
-  return Math.floor((60 * 60 * 1000 * getCoinsPerTrip(getActiveObstacleEvent(state))) / getCoinDropIntervalMs(state));
+export function getHourlyCoins(state: RewardState, now = Date.now()) {
+  return Math.floor((60 * 60 * 1000 * getCoinsPerTrip(getActiveObstacleEvent(state, now))) / getCoinDropIntervalMs(state, now));
 }
 
 export function getObstacleSafeRemainingMinutes(state: RewardState, now = Date.now()) {
@@ -86,7 +100,7 @@ export function resolveObstacleEvent<T extends RewardState & { apprenticeEventSt
   state: T,
   skipRandomActivation: boolean,
 ): T {
-  if (state.apprenticeEvent != null && state.apprenticeEventStartedAt != null) {
+  if (state.apprenticeEvent != null && state.apprenticeEventStartedAt != null && !isApprenticeEventExpired(state)) {
     return state;
   }
 

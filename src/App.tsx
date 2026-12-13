@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BadgeCheck,
   CalendarCheck,
@@ -7,18 +7,27 @@ import {
   Hammer,
   History,
   Medal,
+  RotateCw,
   Share2,
   ShieldCheck,
   Sparkles,
   Timer,
-  Trophy,
 } from 'lucide-react';
 import { Button } from '@toss/tds-mobile';
-import { getUserHash, showRewardedAd, startFriendInvite } from './ait';
-import { CONTACTS_VIRAL_MODULE_ID, hasRewardedAdGroupId, REWARDED_AD_GROUP_ID } from './config';
+import { attachBannerAd, getUserHash, showRewardedAd, startFriendInvite } from './ait';
+import {
+  BANNER_AD_GROUP_ID,
+  CONTACTS_VIRAL_MODULE_ID,
+  FEED_AD_GROUP_ID,
+  hasBannerAdGroupId,
+  hasContactsViralModuleId,
+  hasFeedAdGroupId,
+  hasRewardedAdGroupId,
+  REWARDED_AD_GROUP_ID,
+} from './config';
 import {
   claimAccumulatedCoins,
-  completeTower,
+  exchangeTowerForReward,
   getCoinDropIntervalMs,
   getCurrentApprenticeEvent,
   getCurrentLevel,
@@ -26,6 +35,7 @@ import {
   getNextCoinRemainingMs,
   getPendingCoins,
   getTeachingBonus,
+  getTowerBreakRemainingCount,
   getTodayKey,
   getTowerProgress,
   getTowerSteadyRemainingMinutes,
@@ -48,6 +58,7 @@ export default function App() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [goldenFloorPreviewCoins, setGoldenFloorPreviewCoins] = useState<number | null>(null);
 
   useEffect(() => {
     getUserHash().then(async (userHash) => {
@@ -74,8 +85,7 @@ export default function App() {
       return 0;
     }
 
-    now;
-    return getPendingCoins(state);
+    return getPendingCoins(state, now);
   }, [state, now]);
 
   const nextCoinRemainingMs = useMemo(() => {
@@ -83,8 +93,7 @@ export default function App() {
       return 0;
     }
 
-    now;
-    return getNextCoinRemainingMs(state);
+    return getNextCoinRemainingMs(state, now);
   }, [state, now]);
 
   if (state == null) {
@@ -99,9 +108,9 @@ export default function App() {
 
   const progress = getTowerProgress(state);
   const level = getCurrentLevel(state.coins);
-  const apprenticeEvent = getCurrentApprenticeEvent(state);
-  const towerSteady = isTowerSteady(state);
-  const apprenticeEventCopy = getApprenticeEventCopy(apprenticeEvent, towerSteady, state);
+  const apprenticeEvent = getCurrentApprenticeEvent(state, now);
+  const towerSteady = isTowerSteady(state, now);
+  const apprenticeEventCopy = getApprenticeEventCopy(apprenticeEvent, towerSteady, state, now);
 
   const runAction = async (actionName: string, action: () => Promise<void>) => {
     if (busyAction != null) {
@@ -154,21 +163,31 @@ export default function App() {
       return;
     }
 
+    if (goldenFloorPreviewCoins == null) {
+      const previewCoins = getGoldenFloorCoins();
+      setGoldenFloorPreviewCoins(previewCoins);
+      setToast({
+        title: `황금층에서 ${formatCoin(previewCoins)} 발견`,
+        description: '광고를 보면 오늘의 황금 동전을 받을 수 있어요.',
+      });
+      return;
+    }
+
     const ad = await playRewardedAd();
     if (!ad) {
       return;
     }
 
-    const coins = getGoldenFloorCoins();
     const result = await grantReward(state, {
       reason: 'golden_floor',
       rewardKey: `${getTodayKey()}:golden_floor`,
-      amount: coins,
+      amount: goldenFloorPreviewCoins,
     });
 
     setState(result.state);
+    setGoldenFloorPreviewCoins(null);
     setToast({
-      title: `황금층에서 ${formatCoin(coins)}`,
+      title: `황금층에서 ${formatCoin(goldenFloorPreviewCoins)}`,
       description: '제자가 오늘의 황금 동전을 찾았어요.',
     });
   };
@@ -188,8 +207,24 @@ export default function App() {
   };
 
   const inviteFriend = async () => {
+    if (!hasContactsViralModuleId()) {
+      setToast({
+        title: '공유 모듈 ID가 필요해요',
+        description: '.env에 VITE_CONTACTS_VIRAL_MODULE_ID를 설정하면 공유 보상이 연결돼요.',
+      });
+      return;
+    }
+
     const reward = await startFriendInvite(CONTACTS_VIRAL_MODULE_ID);
-    const coins = Math.max(Number(reward.amount) || 300, 300);
+    const coins = Number(reward.amount) || 0;
+    if (!reward.completed || coins <= 0) {
+      setToast({
+        title: '공유 완료가 확인되지 않았어요',
+        description: '공유 완료 이벤트가 확인되면 보상을 받을 수 있어요.',
+      });
+      return;
+    }
+
     const result = await grantReward(state, {
       reason: 'friend_invite',
       rewardKey: `${getTodayKey()}:friend_invite`,
@@ -203,13 +238,20 @@ export default function App() {
     });
   };
 
-  const finishTower = async () => {
-    const result = await completeTower(state);
+  const exchangeTower = async () => {
+    const ad = await playRewardedAd();
+    if (!ad) {
+      return;
+    }
+
+    const result = await exchangeTowerForReward(state);
     setState(result.state);
     setToast(
-      result.completed
-        ? { title: '동전탑 하나를 완성했어요', description: '다음 탑은 조금 더 높게 준비됐어요.' }
-        : { title: '아직 탑이 덜 쌓였어요', description: '은동전을 더 모으면 동전탑을 완성할 수 있어요.' },
+      result.exchanged
+        ? result.broke
+          ? { title: '동전탑을 팔았어요', description: '토스 포인트를 받고, 제자가 새 동전탑을 다시 쌓아요.' }
+          : { title: '동전탑을 팔았어요', description: '토스 포인트를 받고 새 동전탑이 준비됐어요.' }
+        : { title: '아직 탑이 덜 쌓였어요', description: '은동전을 더 모으면 동전탑을 팔 수 있어요.' },
     );
   };
 
@@ -255,7 +297,7 @@ export default function App() {
             </span>
           </div>
           <div className="towerVisual">
-            <div className="fallingSilverCoin" style={{ animationDuration: `${getCoinDropIntervalMs(state)}ms` }} />
+            <div className="fallingSilverCoin" style={{ animationDuration: `${getCoinDropIntervalMs(state, now)}ms` }} />
             <div className="coinTower" aria-hidden="true">
               {Array.from({ length: 7 }).map((_, index) => (
                 <span
@@ -318,7 +360,13 @@ export default function App() {
         <BoostCard
           icon={<Gift size={26} />}
           title="황금층 열기"
-          description={state.openedGoldenFloorToday ? '내일 다시 열 수 있어요' : '광고 보고 오늘의 황금 동전 찾기'}
+          description={
+            state.openedGoldenFloorToday
+              ? '내일 다시 열 수 있어요'
+              : goldenFloorPreviewCoins != null
+                ? `${formatCoin(goldenFloorPreviewCoins)} 발견 · 광고 보고 받기`
+                : '먼저 황금층을 살펴보고 보너스 확인'
+          }
           badge="AD"
           tone="gold"
           disabled={busyAction != null || state.openedGoldenFloorToday}
@@ -361,24 +409,27 @@ export default function App() {
 
       <section className="completeCard">
         <div>
-          <Trophy size={23} />
+          <RotateCw size={23} />
           <div>
-            <h2>동전탑 완성</h2>
-            <p>탑을 목표까지 쌓으면 다음 단계가 열려요.</p>
+            <h2>동전탑 팔기</h2>
+            <p>
+              {formatCoin(state.towerGoal)}을 쌓고 광고를 보면 동전탑을 팔고 토스 포인트를 받아요. {getTowerBreakRemainingCount(state)}번 뒤 새 수련이 시작돼요.
+            </p>
           </div>
         </div>
-        <Button size="medium" disabled={busyAction != null || state.coins < state.towerGoal} onClick={() => runAction('complete', finishTower)}>
-          완성
+        <Button size="medium" disabled={busyAction != null || state.coins < state.towerGoal} onClick={() => runAction('exchange', exchangeTower)}>
+          광고 보고 팔기
         </Button>
       </section>
 
-      <section className="nativeAdMock">
-        <span>AD</span>
-        <div>
-          <strong>추천 광고 영역</strong>
-          <p>미션 사이에 피드형 광고를 배치하기 좋은 위치예요.</p>
-        </div>
-      </section>
+      <TossBannerAd
+        adGroupId={FEED_AD_GROUP_ID}
+        enabled={hasFeedAdGroupId()}
+        variant="card"
+        className="feedAdSlot"
+        fallbackTitle="추천 광고 영역"
+        fallbackDescription="토스앱에서 피드형 광고가 표시돼요."
+      />
 
       <section className="history">
         <div className="sectionTitle">
@@ -400,18 +451,94 @@ export default function App() {
         )}
       </section>
 
-      <div className="bannerAdMock">
-        <span>AD</span>
-        <p>하단 배너 광고 영역</p>
-      </div>
+      <TossBannerAd
+        adGroupId={BANNER_AD_GROUP_ID}
+        enabled={hasBannerAdGroupId()}
+        variant="expanded"
+        className="bottomAdSlot"
+        fallbackTitle="하단 배너 광고 영역"
+        fallbackDescription="토스앱에서 배너 광고가 표시돼요."
+      />
 
       {toast != null ? (
-        <div className="toast" role="status">
+        <div className="toast" role="status" aria-live="polite">
           <strong>{toast.title}</strong>
           <span>{toast.description}</span>
         </div>
       ) : null}
     </main>
+  );
+}
+
+type TossBannerAdProps = {
+  adGroupId: string;
+  enabled: boolean;
+  variant: 'card' | 'expanded';
+  className: string;
+  fallbackTitle: string;
+  fallbackDescription: string;
+};
+
+function TossBannerAd({
+  adGroupId,
+  enabled,
+  variant,
+  className,
+  fallbackTitle,
+  fallbackDescription,
+}: TossBannerAdProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [showFallback, setShowFallback] = useState(!enabled);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!enabled || element == null) {
+      setShowFallback(true);
+      return;
+    }
+
+    let cancelled = false;
+    let attached: { destroy: () => void } | null = null;
+    setShowFallback(false);
+
+    attachBannerAd(adGroupId, element, {
+      variant,
+      onFallback: () => {
+        if (!cancelled) {
+          setShowFallback(true);
+        }
+      },
+    }).then((result) => {
+      if (cancelled) {
+        result?.destroy();
+        return;
+      }
+
+      attached = result;
+      if (result == null) {
+        setShowFallback(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      attached?.destroy();
+    };
+  }, [adGroupId, enabled, variant]);
+
+  return (
+    <section className={`adSlot ${className}`}>
+      <div ref={containerRef} className="adContainer" aria-label={fallbackTitle} />
+      {showFallback ? (
+        <div className="adFallback">
+          <span>AD</span>
+          <div>
+            <strong>{fallbackTitle}</strong>
+            <p>{fallbackDescription}</p>
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -487,6 +614,8 @@ function getReasonLabel(reason: RewardReason) {
       return '탑 흔들림 해결';
     case 'friend_invite':
       return '친구 공유 보상';
+    case 'tower_exchanged':
+      return '동전탑 판매';
     case 'tower_completed':
       return '동전탑 완성';
     default:
@@ -497,9 +626,9 @@ function getReasonLabel(reason: RewardReason) {
 function getWaitingCopy(event: ReturnType<typeof getCurrentApprenticeEvent>, nextCoinRemainingMs: number) {
   switch (event) {
     case 'focused':
-      return `제자가 집중해서 준비 중 · ${formatDuration(nextCoinRemainingMs)}`;
+      return `제자가 집중해서 4닢씩 준비 중 · ${formatDuration(nextCoinRemainingMs)}`;
     case 'masters_praise':
-      return `장인의 칭찬을 떠올리는 중 · ${formatDuration(nextCoinRemainingMs)}`;
+      return `장인의 칭찬 +30닢 준비 중 · ${formatDuration(nextCoinRemainingMs)}`;
     case 'nervous':
       return `제자가 긴장해서 천천히 쌓는 중 · ${formatDuration(nextCoinRemainingMs)}`;
     case 'wobble':
@@ -513,12 +642,13 @@ function getApprenticeEventCopy(
   event: ReturnType<typeof getCurrentApprenticeEvent>,
   steady: boolean,
   state: RewardState,
+  now: number,
 ) {
   if (steady) {
     return {
       icon: <Timer size={22} />,
       title: '장인이 탑을 살펴보는 중',
-      description: `${getTowerSteadyRemainingMinutes(state)}분 동안 방해 이벤트가 나타나지 않아요`,
+      description: `${getTowerSteadyRemainingMinutes(state, now)}분 동안 방해 이벤트가 나타나지 않아요`,
       actionLabel: '안전',
       canAct: false,
     };
@@ -528,7 +658,7 @@ function getApprenticeEventCopy(
     return {
       icon: <Medal size={22} />,
       title: '제자가 집중했어요',
-      description: '다음 수령 은동전이 1닢씩 더 준비돼요',
+      description: '은동전 받을 때마다 3닢 대신 4닢씩 받아요',
       actionLabel: '좋아요',
       canAct: false,
     };
@@ -538,7 +668,7 @@ function getApprenticeEventCopy(
     return {
       icon: <Sparkles size={22} />,
       title: '장인의 칭찬',
-      description: '다음 수령에 작은 황금 동전 보너스가 붙어요',
+      description: '은동전 받을 때 황금 동전 30닢이 함께 붙어요',
       actionLabel: '좋아요',
       canAct: false,
     };
