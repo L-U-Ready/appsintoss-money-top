@@ -2,7 +2,7 @@
  * 광고·프로모션 설정에 따라 화면이 무엇을 약속할지 정한다.
  *
  * - 프로모션 코드가 없으면 '토스 포인트'를 약속하는 문구와 버튼을 보여주지 않는다.
- *   동전탑을 팔면 앱 안 보상(장인 훈장)만 받는다.
+ *   동전탑을 팔면 앱 안 보상(완성한 탑 수)만 받는다.
  * - 광고 그룹 ID가 없으면 출시 빌드에서는 광고가 필요한 기능을 숨기거나 광고 없이 열고,
  *   '.env에 넣으세요' 같은 개발용 안내는 개발 서버에서만 보인다.
  */
@@ -28,7 +28,7 @@ export type TowerSaleReward =
   | { kind: 'toss_point'; amount: number }
   /** 프로모션은 설정돼 있지만 지급이 멈췄다. 포인트를 약속하지 않고 판매 버튼을 잠근다. */
   | { kind: 'toss_point_paused' }
-  /** 프로모션이 없다. 팔면 앱 안 보상(장인 훈장)만 받는다. */
+  /** 프로모션이 없다. 팔면 앱 안 보상(완성한 탑 수)만 받는다. */
   | { kind: 'in_app' };
 
 export function getTowerSaleReward(options: {
@@ -61,27 +61,27 @@ export function getTowerSaleCopy(options: {
   breakRemainingCount: number;
 }): TowerSaleCopy {
   const needsAd = options.adMode !== 'off';
-  const restart = `${options.breakRemainingCount}번 뒤 새 수련이 시작돼요.`;
+  const howToSell = needsAd ? '광고를 보고 팔면' : '팔면';
 
   switch (options.reward.kind) {
     case 'toss_point':
       return {
         title: '동전탑 팔고 토스 포인트 받기',
-        description: `${options.goalLabel}을 쌓고 ${needsAd ? '광고를 보면' : '팔면'} 토스 포인트 ${options.reward.amount}원을 받아요. ${restart}`,
+        description: `${options.goalLabel}을 다 쌓았어요. ${howToSell} 토스 포인트 ${options.reward.amount}원을 받고 새 탑을 쌓아요.`,
         buttonLabel: needsAd ? '광고 보고 팔기' : '팔기',
         canSell: true,
       };
     case 'toss_point_paused':
       return {
         title: '동전탑 팔기',
-        description: '지금은 포인트 받기를 쉬어요. 다시 열리면 모아둔 동전탑으로 바로 받을 수 있어요.',
+        description: '지금은 포인트 받기를 잠시 쉬어요. 다시 열리면 이 탑으로 바로 받을 수 있어요.',
         buttonLabel: '잠시 쉬어요',
         canSell: false,
       };
     case 'in_app':
       return {
         title: '동전탑 팔기',
-        description: `${options.goalLabel}을 쌓고 ${needsAd ? '광고를 보면' : '팔면'} 장인 훈장을 받고 새 탑을 쌓아요. ${restart}`,
+        description: `${options.goalLabel}을 다 쌓았어요. ${howToSell} 완성한 탑이 하나 늘고 새 탑을 쌓아요.`,
         buttonLabel: needsAd ? '광고 보고 팔기' : '팔기',
         canSell: true,
       };
@@ -89,7 +89,7 @@ export function getTowerSaleCopy(options: {
 }
 
 export function getTowerSoldCopy(options: { reward: TowerSaleReward; broke: boolean; testPayout: boolean }) {
-  const next = options.broke ? '제자가 새 동전탑을 처음부터 다시 쌓아요.' : '새 동전탑이 준비됐어요.';
+  const next = '새 동전탑을 쌓아요.';
 
   if (options.reward.kind === 'toss_point') {
     return options.testPayout
@@ -97,7 +97,7 @@ export function getTowerSoldCopy(options: { reward: TowerSaleReward; broke: bool
       : { title: '토스 포인트 지급 요청 완료', description: `동전탑을 팔았어요. ${next}` };
   }
 
-  return { title: '동전탑을 팔고 장인 훈장을 받았어요', description: next };
+  return { title: '동전탑을 팔았어요', description: `완성한 탑이 하나 늘었어요. ${next}` };
 }
 
 /**
