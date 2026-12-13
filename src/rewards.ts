@@ -12,6 +12,8 @@ import {
   isNegativeApprenticeEvent,
   resolveObstacleEvent,
 } from './reward-events';
+import { APP_STORAGE_PREFIX } from './app-identity';
+import { getDailyCheckInRewardAmount, isDailyCheckInAvailable } from './check-in';
 import { createId } from './id';
 
 export type RewardReason =
@@ -21,7 +23,9 @@ export type RewardReason =
   | 'wobble_cleared'
   | 'friend_invite'
   | 'tower_exchanged'
-  | 'tower_completed';
+  | 'tower_completed'
+  | 'check_in'
+  | 'promotion_point';
 
 export type RewardLedgerItem = {
   id: string;
@@ -44,6 +48,7 @@ export type RewardState = {
   towerGoal: number;
   streak: number;
   lastVisitDate: string | null;
+  lastCheckInDate: string | null;
   lastClaimedAt: string;
   steadyUntil: string | null;
   teachingBonus: number;
@@ -72,7 +77,7 @@ type LegacyRewardState = Partial<RewardState> & {
   ledger?: RewardLedgerItem[];
 };
 
-const STORAGE_PREFIX = 'coin-tower:state:';
+const STORAGE_PREFIX = `${APP_STORAGE_PREFIX}:state:`;
 const DEFAULT_TOWER_GOAL = 1000;
 const TOWER_BREAK_EXCHANGE_COUNT = 5;
 const STEADY_HOURS = 1;
@@ -91,6 +96,7 @@ export function createInitialState(userHash: string): RewardState {
     towerGoal: DEFAULT_TOWER_GOAL,
     streak: 1,
     lastVisitDate: getTodayKey(),
+    lastCheckInDate: null,
     lastClaimedAt: new Date().toISOString(),
     steadyUntil: null,
     teachingBonus: 0,
@@ -123,6 +129,7 @@ export async function loadRewardState(userHash: string): Promise<RewardState> {
     towerGoal: DEFAULT_TOWER_GOAL,
     streak: getNextStreak(saved.lastVisitDate ?? null, saved.streak ?? 1),
     lastVisitDate: today,
+    lastCheckInDate: saved.lastCheckInDate ?? null,
     lastClaimedAt: saved.lastClaimedAt ?? new Date().toISOString(),
     steadyUntil: saved.steadyUntil ?? saved.obstacleSafeUntil ?? saved.catSafeUntil ?? saved.boostUntil ?? null,
     teachingBonus: saved.teachingBonus ?? saved.superMouseBonus ?? 0,
@@ -191,6 +198,50 @@ export async function grantReward(
 
   await saveRewardState(next);
   return { state: next, granted: true };
+}
+
+/**
+ * 오늘 출석 보상. 탑 목표를 넘겨도 출석 자체는 기록한다(보상은 남은 칸만큼만 쌓인다).
+ */
+export async function claimDailyCheckIn(state: RewardState, today = getTodayKey()) {
+  if (!isDailyCheckInAvailable(state, today)) {
+    return { state, claimed: 0, checkedIn: false };
+  }
+
+  const amount = Math.min(getDailyCheckInRewardAmount(state.streak), Math.max(state.towerGoal - state.coins, 0));
+  const item: RewardLedgerItem = {
+    id: createId(),
+    userHash: state.userHash,
+    reason: 'check_in',
+    rewardKey: `${today}:check_in`,
+    amount,
+    createdAt: new Date().toISOString(),
+  };
+  const next: RewardState = {
+    ...state,
+    coins: state.coins + amount,
+    lastCheckInDate: today,
+    ledger: [item, ...state.ledger].slice(0, 40),
+  };
+
+  await saveRewardState(next);
+  return { state: next, claimed: amount, checkedIn: true };
+}
+
+/** 토스 포인트 지급이 끝난 기록. amount는 원 단위라 탑의 은동전에는 더하지 않는다. */
+export async function recordPromotionPointReward(state: RewardState, amount: number, promotionKey: string) {
+  const item: RewardLedgerItem = {
+    id: createId(),
+    userHash: state.userHash,
+    reason: 'promotion_point',
+    rewardKey: `promotion_point:${promotionKey}`,
+    amount,
+    createdAt: new Date().toISOString(),
+  };
+  const next: RewardState = { ...state, ledger: [item, ...state.ledger].slice(0, 40) };
+
+  await saveRewardState(next);
+  return next;
 }
 
 export async function claimAccumulatedCoins(state: RewardState) {

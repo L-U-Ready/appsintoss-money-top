@@ -1,20 +1,20 @@
+import { APP_STORAGE_PREFIX } from './app-identity';
+import {
+  createConversionEventLogParams,
+  type ConversionEventName,
+  type ConversionEventPayload,
+} from './conversion-events';
 import { createId } from './id';
+import { isTestPromotionCode } from './promotion';
+import { isBannerRestricted, isAdRestrictionActive } from './ad-errors';
+import { RewardedAdController, type RewardedAdOutcome } from './rewarded-ad';
+import { isSdkFunctionSupported } from './sdk-support';
 
 type AnonymousKeyResult =
   | { type: 'HASH'; hash: string }
   | 'INVALID_CATEGORY'
   | 'ERROR'
   | undefined;
-
-type FullScreenAdEvent =
-  | { type: 'requested' }
-  | { type: 'show' }
-  | { type: 'impression' }
-  | { type: 'clicked' }
-  | { type: 'dismissed' }
-  | { type: 'failedToShow' }
-  | { type: 'loaded' }
-  | { type: 'userEarnedReward'; data?: { unitType: string; unitAmount: number } };
 
 type ContactsViralEvent = {
   type: 'sendViral';
@@ -31,23 +31,39 @@ type FriendInviteResult = {
   completed: boolean;
 };
 
+type PromotionRewardResult =
+  | { key: string }
+  | { errorCode: string; message: string }
+  | 'ERROR'
+  | undefined;
+
+export type PromotionRewardStatus =
+  | { granted: true; key: string; isMock: boolean; isTest: boolean }
+  | { granted: false; errorCode?: string; message: string; isMock: boolean; isTest: boolean };
+
 type BannerAdOptions = {
   variant: 'card' | 'expanded';
+  onRendered?: () => void;
   onFallback?: () => void;
 };
 
-const DEV_USER_HASH_KEY = 'coin-tower:dev-user-hash';
-const SDK_TIMEOUT_MS = 1200;
-const REWARDED_AD_TIMEOUT_MS = 60 * 1000;
+const DEV_USER_HASH_KEY = `${APP_STORAGE_PREFIX}:dev-user-hash`;
+// 1.2초는 느린 기기에서 getAnonymousKey가 넘겨 dev 해시로 빠지며 사용자 상태가 갈라졌다. 돈 항아리와 같게 맞춘다.
+const SDK_TIMEOUT_MS = 15_000;
+// 공유 화면에서 친구를 고르는 동안 기다린다.
+const CONTACTS_VIRAL_TIMEOUT_MS = 3 * 60_000;
+const PROMOTION_TIMEOUT_MS = 15_000;
+const REWARDED_AD_TIMEOUT_MS = 90 * 1000;
 const isDev = import.meta.env.DEV;
 let tossAdsInitializePromise: Promise<boolean> | null = null;
+let frameworkPromise: Promise<Record<string, any> | null> | null = null;
 
-async function loadFramework(): Promise<Record<string, any> | null> {
-  try {
-    return await import('@apps-in-toss/web-framework');
-  } catch {
-    return null;
+function loadFramework(): Promise<Record<string, any> | null> {
+  if (frameworkPromise == null) {
+    frameworkPromise = import('@apps-in-toss/web-framework').catch(() => null);
   }
+
+  return frameworkPromise;
 }
 
 function getOrCreateDevUserHash() {
@@ -79,81 +95,156 @@ export async function getUserHash() {
   return getOrCreateDevUserHash();
 }
 
-export async function showRewardedAd(adGroupId: string) {
-  const framework = await loadFramework();
-  const loadFullScreenAd = framework?.loadFullScreenAd;
-  const showFullScreenAd = framework?.showFullScreenAd;
+const rewardedAdControllers = new Map<string, Promise<RewardedAdController | null>>();
 
-  if (
-    typeof loadFullScreenAd !== 'function' ||
-    typeof showFullScreenAd !== 'function' ||
-    loadFullScreenAd.isSupported?.() === false ||
-    showFullScreenAd.isSupported?.() === false
-  ) {
+function getAdRestrictionStorageKey(adGroupId: string) {
+  return `${APP_STORAGE_PREFIX}:ad-restricted:${adGroupId}`;
+}
+
+function readAdRestrictedAt(adGroupId: string) {
+  try {
+    return localStorage.getItem(getAdRestrictionStorageKey(adGroupId));
+  } catch {
+    return null;
+  }
+}
+
+function writeAdRestrictedAt(adGroupId: string, value: string | null) {
+  try {
+    if (value == null) {
+      localStorage.removeItem(getAdRestrictionStorageKey(adGroupId));
+    } else {
+      localStorage.setItem(getAdRestrictionStorageKey(adGroupId), value);
+    }
+  } catch {
+    // 저장하지 못해도 이번 실행 안에서는 controller가 상태를 들고 있다.
+  }
+}
+
+/**
+ * 보상형 광고 controller. SDK가 광고를 지원하지 않는 환경(일반 브라우저, 오래된 토스앱)이면 null.
+ * 앱을 열 때 preload()를 불러 두면 12/26 이후 1005(제한된 지면)를 버튼을 누르기 전에 알 수 있다.
+ */
+export function getRewardedAdController(adGroupId: string) {
+  const cached = rewardedAdControllers.get(adGroupId);
+
+  if (cached != null) {
+    return cached;
+  }
+
+  const created = loadFramework().then((framework) => {
+    const loadFullScreenAd = framework?.loadFullScreenAd;
+    const showFullScreenAd = framework?.showFullScreenAd;
+
+    // 브릿지가 없으면 isSupported()가 false 대신 예외를 던지므로 isSdkFunctionSupported로 감싼다.
+    if (
+      adGroupId.trim().length === 0 ||
+      !isSdkFunctionSupported(loadFullScreenAd) ||
+      !isSdkFunctionSupported(showFullScreenAd)
+    ) {
+      return null;
+    }
+
+    return new RewardedAdController({
+      adGroupId,
+      load: (params) => loadFullScreenAd(params),
+      show: (params) => showFullScreenAd(params),
+      now: () => Date.now(),
+      setTimer: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimer: (id) => window.clearTimeout(id as number),
+      readRestrictedAt: () => readAdRestrictedAt(adGroupId),
+      writeRestrictedAt: (value) => writeAdRestrictedAt(adGroupId, value),
+      showTimeoutMs: REWARDED_AD_TIMEOUT_MS,
+    });
+  });
+
+  rewardedAdControllers.set(adGroupId, created);
+  return created;
+}
+
+export async function showRewardedAd(adGroupId: string): Promise<{ outcome: RewardedAdOutcome; isMock: boolean }> {
+  const controller = await getRewardedAdController(adGroupId);
+
+  if (controller == null) {
     if (isDev) {
       await wait(700);
-      return { earned: true, isMock: true };
+      return { outcome: 'earned', isMock: true };
     }
 
-    return { earned: false, isMock: false };
+    return { outcome: 'unavailable', isMock: false };
   }
 
-  const loaded = await withTimeout(new Promise<void>((resolve, reject) => {
-    const unregister = loadFullScreenAd({
-      options: { adGroupId },
-      onEvent: (event: FullScreenAdEvent) => {
-        if (event.type === 'loaded') {
-          unregister();
-          resolve();
-        }
-      },
-      onError: reject,
-    });
-  }), SDK_TIMEOUT_MS).then(
-    () => true,
-    () => false,
-  );
+  return { outcome: await controller.show(), isMock: false };
+}
 
-  if (!loaded) {
+export async function trackConversionEvent(eventName: ConversionEventName, params: ConversionEventPayload = {}) {
+  const framework = await loadFramework();
+  const eventLog = framework?.eventLog;
+
+  if (typeof eventLog !== 'function') {
+    return;
+  }
+
+  await Promise.resolve()
+    .then(() => eventLog(createConversionEventLogParams(eventName, params)))
+    .catch(() => undefined);
+}
+
+/**
+ * 토스 포인트 지급(프로모션). 실패 코드는 promotion.ts의 describePromotionFailure로 해석한다.
+ * 개발 서버에서는 SDK가 없으면 mock 지급으로 통과시킨다.
+ */
+export async function grantPromotionPoint(promotionCode: string, amount: number): Promise<PromotionRewardStatus> {
+  const framework = await loadFramework();
+  const grantPromotionReward = framework?.grantPromotionReward;
+  const isTest = isTestPromotionCode(promotionCode);
+
+  if (promotionCode.trim().length === 0 || amount <= 0 || !isSdkFunctionSupported(grantPromotionReward)) {
     if (isDev) {
-      return { earned: true, isMock: true };
+      await wait(400);
+      return { granted: true, key: `local-promotion-${createId()}`, isMock: true, isTest };
     }
 
-    return { earned: false, isMock: false };
+    return {
+      granted: false,
+      message:
+        promotionCode.trim().length === 0
+          ? '지금은 포인트를 받을 수 없어요.'
+          : '현재 토스앱 버전에서는 포인트를 받을 수 없어요. 토스앱을 업데이트해 주세요.',
+      isMock: false,
+      isTest,
+    };
   }
 
-  return withTimeout(new Promise<{ earned: boolean; isMock: boolean }>((resolve, reject) => {
-    let settled = false;
-    let unregister = () => undefined;
-    const settle = (result: { earned: boolean; isMock: boolean }) => {
-      if (settled) {
-        return;
-      }
+  const result = (await withTimeout(
+    Promise.resolve().then(() => grantPromotionReward({ params: { promotionCode, amount } })),
+    PROMOTION_TIMEOUT_MS,
+  ).catch(() => 'ERROR')) as PromotionRewardResult;
 
-      settled = true;
-      unregister();
-      resolve(result);
+  if (!result) {
+    return {
+      granted: false,
+      message: '현재 토스앱 버전에서는 포인트를 받을 수 없어요. 토스앱을 업데이트해 주세요.',
+      isMock: false,
+      isTest,
     };
+  }
 
-    unregister = showFullScreenAd({
-      options: { adGroupId },
-      onEvent: (event: FullScreenAdEvent) => {
-        if (event.type === 'userEarnedReward') {
-          settle({ earned: true, isMock: false });
-        }
+  if (result === 'ERROR') {
+    return { granted: false, message: '토스 포인트 지급 중 오류가 발생했어요.', isMock: false, isTest };
+  }
 
-        if (event.type === 'dismissed' || event.type === 'failedToShow') {
-          settle({ earned: false, isMock: false });
-        }
-      },
-      onError: (error: unknown) => {
-        if (!settled) {
-          unregister();
-        }
-        reject(error);
-      },
-    });
-  }), REWARDED_AD_TIMEOUT_MS).catch(() => (isDev ? { earned: true, isMock: true } : { earned: false, isMock: false }));
+  if ('key' in result) {
+    return { granted: true, key: result.key, isMock: false, isTest };
+  }
+
+  return {
+    granted: false,
+    errorCode: result.errorCode,
+    message: result.message || '토스 포인트 지급에 실패했어요.',
+    isMock: false,
+    isTest,
+  };
 }
 
 export async function startFriendInvite(moduleId: string) {
@@ -183,21 +274,23 @@ export async function startFriendInvite(moduleId: string) {
         reject(error);
       },
     });
-  }), SDK_TIMEOUT_MS).catch(getMockFriendInviteResult);
+  }), CONTACTS_VIRAL_TIMEOUT_MS).catch(getMockFriendInviteResult);
 }
 
+/**
+ * 배너를 붙인다. 초기화 실패, 재고 없음, 렌더링 실패(1005 포함)면 onFallback으로 알리고
+ * 호출하는 쪽은 광고 영역을 숨긴다. 1005는 기록해 두고 재확인 시간 전까지 다시 요청하지 않는다.
+ */
 export async function attachBannerAd(adGroupId: string, element: HTMLElement, options: BannerAdOptions) {
+  if (adGroupId.trim().length === 0 || isAdRestrictionActive(readAdRestrictedAt(adGroupId), Date.now())) {
+    options.onFallback?.();
+    return null;
+  }
+
   const framework = await loadFramework();
   const TossAds = framework?.TossAds;
 
-  if (
-    adGroupId.trim().length === 0 ||
-    TossAds == null ||
-    typeof TossAds.initialize !== 'function' ||
-    typeof TossAds.attachBanner !== 'function' ||
-    TossAds.initialize.isSupported?.() === false ||
-    TossAds.attachBanner.isSupported?.() === false
-  ) {
+  if (TossAds == null || !isSdkFunctionSupported(TossAds.initialize) || !isSdkFunctionSupported(TossAds.attachBanner)) {
     options.onFallback?.();
     return null;
   }
@@ -208,17 +301,29 @@ export async function attachBannerAd(adGroupId: string, element: HTMLElement, op
     return null;
   }
 
-  const attached = TossAds.attachBanner(adGroupId, element, {
-    theme: 'auto',
-    tone: 'blackAndWhite',
-    variant: options.variant,
-    callbacks: {
-      onNoFill: options.onFallback,
-      onAdFailedToRender: options.onFallback,
-    },
-  });
+  try {
+    const attached = TossAds.attachBanner(adGroupId, element, {
+      theme: 'auto',
+      tone: 'blackAndWhite',
+      variant: options.variant,
+      callbacks: {
+        onAdRendered: options.onRendered,
+        onNoFill: options.onFallback,
+        onAdFailedToRender: (payload: unknown) => {
+          if (isBannerRestricted(payload)) {
+            writeAdRestrictedAt(adGroupId, new Date().toISOString());
+          }
 
-  return attached as { destroy: () => void };
+          options.onFallback?.();
+        },
+      },
+    });
+
+    return attached as { destroy: () => void };
+  } catch {
+    options.onFallback?.();
+    return null;
+  }
 }
 
 function initializeTossAds(TossAds: any) {
@@ -226,13 +331,18 @@ function initializeTossAds(TossAds: any) {
     return tossAdsInitializePromise;
   }
 
+  // 초기화 결과는 한 번만 받는다. 실패해도 이번 실행 동안 다시 초기화하지 않는다.
   tossAdsInitializePromise = new Promise<boolean>((resolve) => {
-    TossAds.initialize({
-      callbacks: {
-        onInitialized: () => resolve(true),
-        onInitializationFailed: () => resolve(false),
-      },
-    });
+    try {
+      TossAds.initialize({
+        callbacks: {
+          onInitialized: () => resolve(true),
+          onInitializationFailed: () => resolve(false),
+        },
+      });
+    } catch {
+      resolve(false);
+    }
   });
 
   return tossAdsInitializePromise;

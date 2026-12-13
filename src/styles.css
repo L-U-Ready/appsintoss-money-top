@@ -709,3 +709,14 @@ h1 {
     justify-self: start;
   }
 }
+
+.boostGrid--single {
+  grid-template-columns: 1fr;
+}
+
+.completeCard .medalCount {
+  margin-top: 6px;
+  color: #6b7684;
+  font-size: 13px;
+  font-weight: 700;
+}
