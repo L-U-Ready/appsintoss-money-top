@@ -28,3 +28,8 @@ export function hasContactsViralModuleId() {
 export function hasPromotionCode() {
   return isPromotionConfigured(PROMOTION_CODE, PROMOTION_REWARD_AMOUNT);
 }
+
+// 기능성 알림(스마트 발송) 템플릿 코드. 비면 알림 동의 카드가 숨는다.
+export const NOTIFICATION_TEMPLATE_CODE = (import.meta.env.VITE_NOTIFICATION_TEMPLATE_CODE ?? '').trim();
+// 공유 미리보기(OG) 이미지 주소(출시: L-U-Ready/appsintoss-og의 og/money-top.png). 비면 growth.ts의 기본 주소(레포의 1200x600 원본)를 쓴다.
+export const SHARE_OG_IMAGE_URL = (import.meta.env.VITE_SHARE_OG_IMAGE_URL ?? '').trim();

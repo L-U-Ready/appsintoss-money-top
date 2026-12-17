@@ -12,6 +12,20 @@
 - 상세 설명: 동전탑은 동전 장인 제자가 은동전을 차곡차곡 쌓아 탑을 올리는 비게임 미니앱입니다. 시간이 지나면 은동전이 준비되고, 사용자는 준비된 은동전을 받아 탑을 높입니다. 광고를 보면 장인의 가르침을 받아 다음 쌓기에 황금 동전 보너스가 더해지거나, 하루 한 번 황금층을 열 수 있습니다. 가끔 탑이 흔들리면 쌓는 시간이 늘어나고, 광고를 보면 1시간 동안 탑이 흔들리지 않습니다. 매일 방문하고 미션을 완료해 더 높은 동전탑 단계로 성장할 수 있습니다.
 - 앱 검색 키워드: 돈, 동전, 은동전, 황금동전, 포인트, 적립, 보상, 탑, 저금, 미션, 광고보상, 자동적립, 출석
 
+### 검색 노출 점검과 개선안 (2026-12, 콘솔 수정은 담당 봇)
+
+인앱 광고 가이드 '검색했을 때 내 앱이 보이게' 기준으로 본 문제:
+
+- 부제 '은동전이 차곡차곡 쌓여요'는 분위기만 있고 무엇을 하는 앱인지(모아서 탑을 완성) 드러나지 않는다.
+- 상세 설명에 화면에서 이미 뺀 '장인/제자/가르침' 말이 남아 있고, 광고 이야기가 핵심 기능보다 앞선다.
+- 키워드가 13개(콘솔은 10개)이고 '광고보상', '자동적립'처럼 사용자가 검색하지 않을 말이 섞여 있다. 앱 이름 그대로인 '동전쌓기', '동전탑'이 없다.
+
+개선안:
+
+- 부제: `은동전 모아 동전탑 쌓기`
+- 검색 키워드(10개): 동전쌓기, 동전탑, 동전, 은동전, 탑쌓기, 돈모으기, 저금, 출석체크, 매일미션, 적립
+- 상세 설명: 동전쌓기는 시간이 지나면 모이는 은동전을 받아 나만의 동전탑을 쌓는 앱이에요. 5분마다 은동전이 준비되고, 들어와서 받으면 탑이 한 층씩 올라가요. 매일 출석하면 보너스 동전을, 하루 한 번 '오늘의 황금층'에서 황금 동전을 받아요. 1,000닢을 모아 탑을 완성하면 탑을 팔고 새 탑을 쌓을 수 있어요. 은동전은 12시간치까지 모이니 하루 한두 번 들러 쌓아 보세요. 친구에게 내 탑 높이를 보여주고 같이 쌓을 수도 있어요.
+
 ## 핵심 루프
 
 - 시간이 지나면 `은동전`이 자동으로 준비됩니다.
@@ -75,6 +89,32 @@
 - 판매를 5번 하면 새 수련이 시작되고 다시 새 탑을 쌓는 흐름으로 반복 목표를 만듭니다.
 - 광고 보상은 목표 달성을 대체하지 않고 목표에 더 빨리 다가가는 장치로 둡니다.
 
+## 자연 유입 장치 (2026-12, 광고 조건 500명 대비)
+
+인앱 광고 가이드 '자연 유입 방문자 늘리기'를 따라 넣었다. 규칙은 `src/growth.ts`(순수 함수, `tests/growth.test.ts`), SDK 호출은 `src/ait.ts`, 화면은 `src/App.tsx`.
+
+- **내 탑 높이 보여주기** (오늘 할 일 목록): `Share.createLink({ path: 'intoss://money-top?from=share', ogImageUrl })`로 링크를 만들고 `Share.sendMessage`로 공유 시트를 연다. 문구는 '내 동전탑이 420닢까지 올라갔어요. 토스 동전쌓기에서 같이 쌓아요.' + 링크. 보상은 없다(보상이 붙는 공유는 기존 '친구에게 알리기' = `contactsViral`). 오래된 토스앱은 `getTossShareLink`/`share`로 내려간다.
+- **공유로 들어온 사람**: `?from=share`면 맨 위에 '친구가 보낸 동전쌓기예요. 아래 버튼으로 바로 시작해 보세요.' 한 줄을 띄우고, 첫 방문은 '출석하고 30닢 받기' 버튼이 바로 보인다(온보딩·동의 화면 없음). 동전을 한 번 받으면 안내는 사라진다.
+- **홈 화면 바로가기 안내**: SDK에 바로가기 추가 API가 없다(내비게이션 바 더보기 메뉴의 '홈 화면에 추가하기', 토스앱 5.246.0+). 그래서 버튼 대신 '오른쪽 위 ⋯ 를 누르고 홈 화면에 추가를 골라 주세요' 카드를 띄운다.
+- **기능성 알림 동의**: `Notification.requestAgreement({ options: { templateCode } })`(토스앱 5.255.0+). `VITE_NOTIFICATION_TEMPLATE_CODE`가 비었거나 SDK가 지원하지 않으면 카드를 숨긴다.
+- **카드 띄우는 규칙**: 앱을 열자마자는 띄우지 않고, 이번 실행에서 동전을 한 번 받은 뒤(출석·받기·황금층 등 결과를 본 뒤)에만 띄운다. 하루에 카드 하나, 바로가기 안내 먼저 → 다음 날 알림 동의. 닫거나(×, 알겠어요) 동의·거절하면 다시 띄우지 않는다. 상태는 `coin-tower:growth-prompts`에 `Storage`(실패 시 localStorage)로 저장한다.
+- 이벤트 로그: `share_link_sent`, `share_link_opened`, `growth_prompt_shown`, `growth_prompt_closed`, `notification_agreement_result`.
+
+### 공유 미리보기(OG) 이미지
+
+- 원본: `assets/og/money-top-og-1200x600.png` (1200x600 PNG). 앱 안 그림(하늘색 무대, 동전 층, 동글이 기쁨 표정)으로 직접 그렸고 외부 이미지는 없다. 만드는 HTML은 `assets/og/og-image.html`(파일 안에 Chrome 캡처 명령).
+- 호스팅: 앱인토스는 OG 이미지를 콘솔에 등록하지 않는다. 공유 링크를 만들 때 공개된 `https://` 절대 주소를 `ogImageUrl`로 넘긴다([미니앱 공유 링크](https://developers-apps-in-toss.toss.im/documentation/common/growth/share/miniapp-share-link.md), [Share.createLink](https://developers-apps-in-toss.toss.im/documentation/sdk/domains-api/share/share.createlink.md), 개발자 커뮤니티 답변 '별도 공간에 올려 그 링크를 사용'). 번들 `public/`에 넣는 방법은 쓰지 않는다. 번들 주소 `https://money-top.apps.tossmini.com/`은 토스앱 밖에서 400을 돌려줘 메신저 크롤러가 읽을 수 없다(2026-12-17 확인).
+- 출시 값: `VITE_SHARE_OG_IMAGE_URL=https://raw.githubusercontent.com/L-U-Ready/appsintoss-og/main/og/money-top.png` (공개 OG 저장소, 200 확인). `.env`가 비면 코드 기본값인 이 레포 main의 `assets/og/money-top-og-1200x600.png` raw 주소를 쓴다.
+- `ogImageUrl`은 토스앱 Android 5.240.0 / iOS 5.239.0 이상에서만 적용된다. 메신저는 미리보기를 캐시하므로 이미지를 바꾸면 카카오 공유 디버거로 캐시를 지운다.
+
+### 기능성 알림 (콘솔 등록 완료, 2026-12-17)
+
+- 템플릿 코드: `money-top-daily-coin` → `.env`의 `VITE_NOTIFICATION_TEMPLATE_CODE` (알림 동의문도 콘솔에 등록됨)
+- 제목: `은동전 도착`
+- 본문: `오늘의 은동전이 모여 있어요.`
+- 발송: 매일 19:00, 알림에 동의한 사용자에게. 이용 상태 리마인더(기능성)이고 광고성 표현은 넣지 않는다.
+- 앱 동의 카드: '은동전이 모이면 알려 드릴까요? / 매일 저녁 7시에 모인 은동전을 알려 드려요.' (발송 문구·시간과 맞춘다. 문구나 시간을 바꾸면 카드도 같이 바꾼다)
+
 ## 광고 배치
 
 - 보상형 광고: `장인의 가르침`, `황금층 열기`, `탑 흔들림 막기`
@@ -112,6 +152,8 @@ npm run build          # tsc -b && vite build && ait build → money-top.ait
 - 진행도 저장: 앱인토스 네이티브 저장소 `Storage`
 - 보상형 광고: `loadFullScreenAd()` 후 `showFullScreenAd()`의 `userEarnedReward` 이벤트에서만 은동전 적립
 - 친구초대: `contactsViral()`의 `sendViral` 이벤트에서 보너스 은동전 적립(모듈 ID가 없으면 숨김)
+- 공유 링크: `Share.createLink()` + `Share.sendMessage()` (보상 없음, 항상 보임)
+- 기능성 알림 동의: `Notification.requestAgreement()` (템플릿 코드가 있을 때만)
 - 토스 포인트: `grantPromotionReward()` (프로모션 코드가 있을 때만). 4100/4104/4105/4108/4109면 6시간 동안 지급을 쉬고, 코드를 바꾸면 바로 다시 시도합니다. `TEST_` 코드는 테스트 지급으로 안내합니다.
 - 전환 이벤트: `eventLog()` — `tower_progress_reached_goal`, `reward_claim_started/completed/blocked`, `ad_watch_for_reward_started/completed`
 
