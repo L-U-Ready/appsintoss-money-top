@@ -306,6 +306,86 @@ p {
   color: var(--grey600);
 }
 
+/* 공유 링크로 들어온 사람에게 한 줄 안내 */
+.shareWelcome {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--blue500);
+  background: var(--blue50);
+  border-radius: 14px;
+}
+
+.shareWelcome svg {
+  flex: 0 0 auto;
+}
+
+/* 결과를 본 뒤 한 번 뜨는 안내 카드(홈 화면 바로가기, 알림 동의) */
+.growthCard {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 16px 20px 0;
+  padding: 14px 44px 14px 14px;
+  background: var(--grey50);
+  border: 1px solid var(--grey200);
+  border-radius: 18px;
+}
+
+.growthIcon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  color: var(--blue500);
+  background: var(--blue50);
+  border-radius: 12px;
+}
+
+.growthText {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.growthText strong {
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.growthText > span {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--grey700);
+}
+
+.growthActions {
+  margin-top: 6px;
+}
+
+.growthClose {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  place-items: center;
+  color: var(--grey500);
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
 /* 이벤트 알림 */
 .eventNotice {
   display: flex;

@@ -23,6 +23,7 @@
 | 출석 | `src/check-in.ts`, `rewards.ts`의 `claimDailyCheckIn` | 하루 한 번, 3·5·7일째 보너스 | 금액 |
 | 전환 이벤트 | `src/conversion-events.ts`, `ait.ts`의 `trackConversionEvent` | `eventLog`로 목표 도달·지급 시작/완료/차단·광고 시청 기록 | 그릇 이름(`tower`, `jar`) |
 | 공유 | `ait.ts`의 `startFriendInvite` | `contactsViral`의 `sendViral`에서만 보상, 모듈 ID가 없으면 줄을 숨김 | 보상 금액 |
+| 자연 유입 | `src/growth.ts`, `ait.ts`의 `shareAppLink`·`requestNotificationAgreement` | 공유 링크(`Share.createLink`+OG 이미지, `?from=share` 진입 안내), 결과를 본 뒤 하루 한 번 홈 화면 바로가기·알림 동의 카드 | 딥링크 slug, OG 이미지, 알림 템플릿 코드 |
 | 빌드 | `apps-in-toss.config.ts`, `vite.config.ts`, `package.json` | SDK 3.13, `tsc -b && vite build && ait build`, AIT Devtools | `appName`, `primaryColor` |
 
 앱마다 따로 쓰는 것: `rewards.ts`(재화 상태와 규칙), `reward-events.ts`(랜덤 이벤트), `App.tsx`의 화면, `styles.css`.

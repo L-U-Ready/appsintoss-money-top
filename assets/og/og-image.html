@@ -1,0 +1,88 @@
+<!doctype html>
+<!--
+  동전쌓기 공유 미리보기(OG) 원본. 1200x600으로 캡처해 money-top-og-1200x600.png를 만든다.
+  앱 화면의 하늘색 무대, 동전 층, 동글이(src/CoinBuddy.tsx 'joy' 표정)를 그대로 옮겼다. 외부 이미지 없음.
+  다시 만들기:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --window-size=1200,600 --force-device-scale-factor=1 \
+    --screenshot=assets/og/money-top-og-1200x600.png assets/og/og-image.html
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; width: 1200px; height: 600px; overflow: hidden; }
+  body {
+    position: relative;
+    font-family: "Toss Product Sans", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+    color: #191f28;
+    background: linear-gradient(180deg, #f5f9ff 0%, #e8f3ff 100%);
+  }
+  .ground { position: absolute; left: 0; right: 0; bottom: 0; height: 70px; background: #d9e7fb; }
+  .copy { position: absolute; left: 96px; top: 168px; width: 560px; }
+  .brand { display: flex; align-items: center; gap: 18px; }
+  .brand .mark { width: 64px; height: 64px; }
+  .brand b { font-size: 64px; font-weight: 800; letter-spacing: -1.5px; }
+  .slogan { margin-top: 26px; font-size: 34px; font-weight: 600; line-height: 1.45; color: #4e5968; letter-spacing: -0.5px; }
+  .slogan em { font-style: normal; color: #3182f6; }
+  .tower { position: absolute; right: 150px; bottom: 70px; width: 260px; }
+  .layer {
+    position: absolute; left: 0; width: 252px; height: 40px; box-sizing: border-box;
+    background: #d1d6db; border: 5px solid #333d4b; border-radius: 18px;
+  }
+  .layer::after { content: ""; position: absolute; top: 6px; left: 32px; right: 32px; height: 6px; border-radius: 3px; background: #fff; opacity: .85; }
+  .layer.gold { background: #ffc342; }
+  .buddy { position: absolute; left: 31px; width: 190px; height: 190px; }
+  .spark { position: absolute; }
+</style>
+</head>
+<body>
+  <div class="ground"></div>
+
+  <div class="copy">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="44" fill="#D1D6DB" stroke="#333D4B" stroke-width="7" />
+        <circle cx="50" cy="50" r="31" fill="none" stroke="#8B95A1" stroke-width="4" stroke-dasharray="5 6" />
+      </svg>
+      <b>동전쌓기</b>
+    </div>
+    <p class="slogan">은동전을 차곡차곡 모아<br /><em>나만의 동전탑</em>을 올려요</p>
+  </div>
+
+  <div class="tower" id="tower"></div>
+
+  <script>
+    const tower = document.getElementById('tower');
+    const LAYERS = 7, STEP = 34;
+    for (let i = 0; i < LAYERS; i++) {
+      const el = document.createElement('div');
+      el.className = 'layer' + (i === LAYERS - 1 ? ' gold' : '');
+      el.style.bottom = i * STEP + 'px';
+      el.style.left = (i % 2 === 0 ? 0 : 6) + 'px';
+      tower.appendChild(el);
+    }
+    const towerTop = (LAYERS - 1) * STEP + 40;
+    tower.style.height = towerTop + 'px';
+    tower.insertAdjacentHTML('beforeend', `
+      <svg class="buddy" style="bottom:${towerTop - 14}px" viewBox="0 0 100 100" aria-hidden="true">
+        <g transform="translate(0 -5)">
+          <path d="M16 58 L6 44" stroke="#333D4B" stroke-width="5" stroke-linecap="round" />
+          <path d="M84 58 L94 44" stroke="#333D4B" stroke-width="5" stroke-linecap="round" />
+          <rect x="34" y="84" width="12" height="9" rx="4.5" fill="#333D4B" />
+          <rect x="54" y="84" width="12" height="9" rx="4.5" fill="#333D4B" />
+          <circle cx="50" cy="54" r="35" fill="#D1D6DB" stroke="#333D4B" stroke-width="4" />
+          <circle cx="50" cy="54" r="27" fill="none" stroke="#8B95A1" stroke-width="2.5" stroke-dasharray="3 4" />
+          <path d="M30 34 Q36 26 46 24" stroke="#FFFFFF" stroke-width="4" fill="none" stroke-linecap="round" />
+          <path d="M35 52 Q40 46 45 52" stroke="#333D4B" stroke-width="3.2" fill="none" stroke-linecap="round" />
+          <path d="M55 52 Q60 46 65 52" stroke="#333D4B" stroke-width="3.2" fill="none" stroke-linecap="round" />
+          <path d="M42 60 Q50 73 58 60 Z" fill="#333D4B" />
+        </g>
+        <g fill="#3182F6">
+          <path d="M12 14 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5z" />
+          <path d="M86 8 l2 4.5 4.5 2 -4.5 2 -2 4.5 -2 -4.5 -4.5 -2 4.5 -2z" />
+        </g>
+      </svg>`);
+  </script>
+</body>
+</html>

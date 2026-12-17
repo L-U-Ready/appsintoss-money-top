@@ -378,3 +378,112 @@ function withTimeout<T>(promise: Promise<T>, ms: number) {
     );
   });
 }
+
+export type ShareLinkResult = { shared: boolean; isMock: boolean };
+
+/**
+ * 공식 미니앱 공유 링크(Share.createLink)를 만들고 공유 시트(Share.sendMessage)로 보낸다.
+ * 링크를 받은 사람은 intoss://money-top?from=share 로 바로 메인 화면에 들어온다.
+ * 오래된 토스앱이면 함수형 API(getTossShareLink, share)로 내려간다.
+ */
+export async function shareAppLink(options: { path: string; ogImageUrl?: string; buildMessage: (link: string) => string }) {
+  const framework = await loadFramework();
+  const Share = framework?.Share;
+  const createLink: ((path: string, ogImageUrl?: string) => Promise<string>) | null =
+    typeof Share?.createLink === 'function'
+      ? (path, ogImageUrl) => Share.createLink(ogImageUrl != null ? { path, ogImageUrl } : { path })
+      : typeof framework?.getTossShareLink === 'function'
+        ? (path, ogImageUrl) => framework.getTossShareLink(path, ogImageUrl)
+        : null;
+  const sendMessage: ((message: string) => Promise<void>) | null =
+    typeof Share?.sendMessage === 'function'
+      ? (message) => Share.sendMessage({ message })
+      : typeof framework?.share === 'function'
+        ? (message) => framework.share({ message })
+        : null;
+
+  if (createLink == null || sendMessage == null) {
+    if (isDev) {
+      await wait(300);
+      return { shared: true, isMock: true } satisfies ShareLinkResult;
+    }
+
+    return { shared: false, isMock: false } satisfies ShareLinkResult;
+  }
+
+  try {
+    const link = await withTimeout(Promise.resolve().then(() => createLink(options.path, options.ogImageUrl)), SDK_TIMEOUT_MS);
+    await sendMessage(options.buildMessage(link));
+    return { shared: true, isMock: false } satisfies ShareLinkResult;
+  } catch {
+    if (isDev) {
+      return { shared: true, isMock: true } satisfies ShareLinkResult;
+    }
+
+    return { shared: false, isMock: false } satisfies ShareLinkResult;
+  }
+}
+
+export type NotificationAgreementOutcome = 'agreed' | 'rejected' | 'unavailable';
+
+async function getNotificationRequestAgreement() {
+  const framework = await loadFramework();
+  const requestAgreement = framework?.Notification?.requestAgreement ?? framework?.requestNotificationAgreement;
+  return isSdkFunctionSupported(requestAgreement) ? requestAgreement : null;
+}
+
+/** 이 토스앱에서 알림 동의 화면을 띄울 수 있는지(5.255.0 이상). 개발 서버는 mock으로 true. */
+export async function isNotificationAgreementAvailable() {
+  return (await getNotificationRequestAgreement()) != null || isDev;
+}
+
+/** 기능성 알림 동의 화면을 띄운다. templateCode는 콘솔 스마트 발송 템플릿 코드. */
+export async function requestNotificationAgreement(templateCode: string): Promise<NotificationAgreementOutcome> {
+  const requestAgreement = await getNotificationRequestAgreement();
+
+  if (requestAgreement == null) {
+    if (isDev) {
+      await wait(300);
+      return 'agreed';
+    }
+
+    return 'unavailable';
+  }
+
+  return withTimeout(
+    new Promise<NotificationAgreementOutcome>((resolve) => {
+      let cleanup: (() => void) | undefined;
+      const finish = (outcome: NotificationAgreementOutcome) => {
+        cleanup?.();
+        resolve(outcome);
+      };
+
+      try {
+        cleanup = requestAgreement({
+          options: { templateCode },
+          onEvent: (result: { type: string }) => {
+            finish(result.type === 'agreementRejected' ? 'rejected' : 'agreed');
+          },
+          onError: () => finish('unavailable'),
+        });
+      } catch {
+        finish('unavailable');
+      }
+    }),
+    CONTACTS_VIRAL_TIMEOUT_MS,
+  ).catch(() => 'unavailable' as const);
+}
+
+/** 성장 장치 이벤트(공유·바로가기·알림). 전환 이벤트와 같은 eventLog로 남긴다. */
+export async function trackGrowthEvent(eventName: string, params: Record<string, string | number | boolean | null> = {}) {
+  const framework = await loadFramework();
+  const eventLog = framework?.eventLog;
+
+  if (typeof eventLog !== 'function') {
+    return;
+  }
+
+  await Promise.resolve()
+    .then(() => eventLog({ log_name: eventName, log_type: 'event', params: { event_name: eventName, ...params } }))
+    .catch(() => undefined);
+}

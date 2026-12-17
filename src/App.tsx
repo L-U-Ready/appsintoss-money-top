@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarCheck, Gift, Share2, Sparkles } from 'lucide-react';
+import { Bell, CalendarCheck, Gift, Megaphone, Share2, Smartphone, Sparkles, X } from 'lucide-react';
 import { Badge, Button, FixedBottomCTA, List, ListRow } from '@toss/tds-mobile';
 import {
   attachBannerAd,
   getRewardedAdController,
   getUserHash,
   grantPromotionPoint,
+  isNotificationAgreementAvailable,
+  requestNotificationAgreement,
+  shareAppLink,
   showRewardedAd,
   startFriendInvite,
   trackConversionEvent,
+  trackGrowthEvent,
 } from './ait';
 import { CoinBuddy } from './CoinBuddy';
 import { getNextCheckInBonusLabel, getDailyCheckInRewardAmount, isDailyCheckInAvailable } from './check-in';
@@ -21,10 +25,26 @@ import {
   hasFeedAdGroupId,
   hasPromotionCode,
   hasRewardedAdGroupId,
+  NOTIFICATION_TEMPLATE_CODE,
   PROMOTION_CODE,
   PROMOTION_REWARD_AMOUNT,
   REWARDED_AD_GROUP_ID,
+  SHARE_OG_IMAGE_URL,
 } from './config';
+import {
+  getShareMessage,
+  getSharePath,
+  GROWTH_PROMPT_STORAGE_KEY,
+  isNotificationTemplateConfigured,
+  isShareEntry,
+  markGrowthPromptDone,
+  markGrowthPromptShown,
+  parseGrowthPromptState,
+  pickGrowthPrompt,
+  resolveOgImageUrl,
+  type GrowthPrompt,
+  type GrowthPromptState,
+} from './growth';
 import {
   getProgressReachedEventKey,
   getProgressReachedStorageKey,
@@ -88,6 +108,8 @@ type Toast = {
 const isDev = import.meta.env.DEV;
 const rewardedAdMode = getRewardedAdMode(hasRewardedAdGroupId(), isDev);
 const CELEBRATE_MS = 2600;
+// 공유 링크(intoss://money-top?from=share)로 들어왔는지. 앱을 열 때 한 번만 읽는다.
+const openedFromShare = typeof window !== 'undefined' && isShareEntry(window.location.search);
 
 export default function App() {
   const [state, setState] = useState<RewardState | null>(null);
@@ -99,6 +121,49 @@ export default function App() {
   const [promotionSuspension, setPromotionSuspension] = useState<PromotionSuspension | null>(null);
   const [adStatus, setAdStatus] = useState<RewardedAdStatus | 'unsupported' | null>(null);
   const trackedProgressReachedRef = useRef<string | null>(null);
+  // 자연 유입 장치: 이번 실행에서 결과(동전 쌓기)를 본 뒤에만 바로가기·알림 카드를 띄운다.
+  const [sawResult, setSawResult] = useState(false);
+  const [growthPrompts, setGrowthPrompts] = useState<GrowthPromptState | null>(null);
+  const [shownPrompt, setShownPrompt] = useState<GrowthPrompt | null>(null);
+  const [notificationAvailable, setNotificationAvailable] = useState(false);
+
+  useEffect(() => {
+    getPersistedValue(GROWTH_PROMPT_STORAGE_KEY)
+      .catch(() => null)
+      .then((raw) => setGrowthPrompts(parseGrowthPromptState(raw)));
+
+    if (isNotificationTemplateConfigured(NOTIFICATION_TEMPLATE_CODE)) {
+      isNotificationAgreementAvailable().then(setNotificationAvailable, () => setNotificationAvailable(false));
+    }
+
+    if (openedFromShare) {
+      void trackGrowthEvent('share_link_opened');
+    }
+  }, []);
+
+  const growthPrompt =
+    growthPrompts == null
+      ? null
+      : pickGrowthPrompt({
+          state: growthPrompts,
+          today: getTodayKey(),
+          sawResultThisSession: sawResult,
+          notificationAvailable,
+          shownToday: shownPrompt,
+        });
+
+  // 카드를 처음 띄우는 순간 오늘 보여줬다고 저장한다(하루에 카드 하나).
+  useEffect(() => {
+    if (growthPrompt == null || shownPrompt != null || growthPrompts == null) {
+      return;
+    }
+
+    const next = markGrowthPromptShown(growthPrompts, getTodayKey());
+    setShownPrompt(growthPrompt);
+    setGrowthPrompts(next);
+    void saveGrowthPrompts(next);
+    void trackGrowthEvent('growth_prompt_shown', { prompt: growthPrompt });
+  }, [growthPrompt, shownPrompt, growthPrompts]);
 
   useEffect(() => {
     getUserHash().then(async (userHash) => {
@@ -274,6 +339,48 @@ export default function App() {
 
   const celebrate = () => {
     setCelebrateUntil(Date.now() + CELEBRATE_MS);
+    setSawResult(true);
+  };
+
+  const closeGrowthPrompt = (prompt: GrowthPrompt, reason: string) => {
+    if (growthPrompts == null) {
+      return;
+    }
+
+    const next = markGrowthPromptDone(growthPrompts, prompt);
+    setGrowthPrompts(next);
+    void saveGrowthPrompts(next);
+    void trackGrowthEvent('growth_prompt_closed', { prompt, reason });
+  };
+
+  const agreeNotification = async () => {
+    const outcome = await requestNotificationAgreement(NOTIFICATION_TEMPLATE_CODE);
+    void trackGrowthEvent('notification_agreement_result', { outcome });
+    if (outcome === 'unavailable') {
+      setToast({ title: '지금은 알림을 켤 수 없어요', description: '토스앱을 업데이트하면 켤 수 있어요.' });
+      closeGrowthPrompt('notification', 'unavailable');
+      return;
+    }
+
+    closeGrowthPrompt('notification', outcome);
+    if (outcome === 'agreed') {
+      setToast({ title: '알림을 켰어요', description: '하루 한 번 모인 은동전을 알려 드릴게요.' });
+    }
+  };
+
+  const shareTowerHeight = async () => {
+    const result = await shareAppLink({
+      path: getSharePath(),
+      ogImageUrl: resolveOgImageUrl(SHARE_OG_IMAGE_URL),
+      buildMessage: (link) =>
+        getShareMessage({ coins: state.coins, completedTowers: state.completedTowers, link }),
+    });
+    void trackGrowthEvent('share_link_sent', { shared: result.shared, coins: state.coins });
+    if (!result.shared) {
+      setToast({ title: '지금은 공유할 수 없어요', description: '잠시 뒤 다시 해 주세요.' });
+    } else if (result.isMock && import.meta.env.DEV) {
+      setToast({ title: '[개발] 공유 시트 대신 통과했어요', description: getSharePath() });
+    }
   };
 
   const runAction = async (actionName: string, action: () => Promise<void>) => {
@@ -585,6 +692,13 @@ export default function App() {
         </div>
       ) : null}
 
+      {openedFromShare && !sawResult ? (
+        <section className="shareWelcome" aria-live="polite">
+          <Megaphone size={20} aria-hidden="true" />
+          <span>친구가 보낸 동전쌓기예요. 아래 버튼으로 바로 시작해 보세요.</span>
+        </section>
+      ) : null}
+
       <section className="headline">
         <h1>
           {headline.before}
@@ -633,6 +747,29 @@ export default function App() {
         </section>
       ) : null}
 
+      {growthPrompt === 'shortcut' ? (
+        <GrowthCard
+          icon={<Smartphone size={22} />}
+          title="홈 화면에 추가하면 바로 들어올 수 있어요"
+          description="오른쪽 위 ⋯ 를 누르고 '홈 화면에 추가'를 골라 주세요."
+          onClose={() => closeGrowthPrompt('shortcut', 'close')}
+          primary={{ label: '알겠어요', onClick: () => closeGrowthPrompt('shortcut', 'ok') }}
+        />
+      ) : null}
+      {growthPrompt === 'notification' ? (
+        <GrowthCard
+          icon={<Bell size={22} />}
+          title="은동전이 모이면 알려 드릴까요?"
+          description="하루 한 번, 모인 은동전과 출석을 알려 드려요."
+          onClose={() => closeGrowthPrompt('notification', 'close')}
+          primary={{
+            label: '알림 받기',
+            loading: busyAction === 'notification',
+            onClick: () => runAction('notification', agreeNotification),
+          }}
+        />
+      ) : null}
+
       <section className="todaySection" aria-label="오늘 할 일">
         <h2 className="sectionHeading">오늘 할 일</h2>
         <List>
@@ -675,9 +812,20 @@ export default function App() {
               onClick={() => runAction('teaching', receiveTeachingWithAd)}
             />
           ) : null}
+          <TaskRow
+            icon={<Share2 size={24} />}
+            title="내 탑 높이 보여주기"
+            description={
+              state.coins > 0 ? `지금 ${formatCoin(state.coins)}까지 쌓았어요` : '친구에게 동전쌓기를 보내요'
+            }
+            actionLabel="공유"
+            disabled={busyAction != null}
+            loading={busyAction === 'shareLink'}
+            onClick={() => runAction('shareLink', shareTowerHeight)}
+          />
           {shareVisible ? (
             <TaskRow
-              icon={<Share2 size={24} />}
+              icon={<Megaphone size={24} />}
               title="친구에게 알리기"
               description={state.invitedToday ? '오늘은 알렸어요' : '친구에게 보내면 보너스 동전을 받아요'}
               actionLabel={state.invitedToday ? '알렸어요' : '알리기'}
@@ -740,6 +888,41 @@ export default function App() {
         {headline.cta}
       </FixedBottomCTA>
     </main>
+  );
+}
+
+function saveGrowthPrompts(state: GrowthPromptState) {
+  return setPersistedValue(GROWTH_PROMPT_STORAGE_KEY, JSON.stringify(state)).catch(() => undefined);
+}
+
+type GrowthCardProps = {
+  icon: ReactNode;
+  title: string;
+  description: string;
+  onClose: () => void;
+  primary: { label: string; loading?: boolean; onClick: () => void };
+};
+
+/** 결과를 본 뒤 한 번 뜨는 작은 안내 카드(홈 화면 바로가기, 알림 동의). 닫으면 다시 안 뜬다. */
+function GrowthCard({ icon, title, description, onClose, primary }: GrowthCardProps) {
+  return (
+    <section className="growthCard" aria-label={title}>
+      <span className="growthIcon" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="growthText">
+        <strong>{title}</strong>
+        <span>{description}</span>
+        <div className="growthActions">
+          <Button size="small" variant="weak" loading={primary.loading} onClick={primary.onClick}>
+            {primary.label}
+          </Button>
+        </div>
+      </div>
+      <button type="button" className="growthClose" aria-label="닫기" onClick={onClose}>
+        <X size={20} />
+      </button>
+    </section>
   );
 }
 
