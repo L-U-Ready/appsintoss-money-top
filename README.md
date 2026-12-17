@@ -104,16 +104,16 @@
 
 - 원본: `assets/og/money-top-og-1200x600.png` (1200x600 PNG). 앱 안 그림(하늘색 무대, 동전 층, 동글이 기쁨 표정)으로 직접 그렸고 외부 이미지는 없다. 만드는 HTML은 `assets/og/og-image.html`(파일 안에 Chrome 캡처 명령).
 - 호스팅: 앱인토스는 OG 이미지를 콘솔에 등록하지 않는다. 공유 링크를 만들 때 공개된 `https://` 절대 주소를 `ogImageUrl`로 넘긴다([미니앱 공유 링크](https://developers-apps-in-toss.toss.im/documentation/common/growth/share/miniapp-share-link.md), [Share.createLink](https://developers-apps-in-toss.toss.im/documentation/sdk/domains-api/share/share.createlink.md), 개발자 커뮤니티 답변 '별도 공간에 올려 그 링크를 사용'). 번들 `public/`에 넣는 방법은 쓰지 않는다. 번들 주소 `https://money-top.apps.tossmini.com/`은 토스앱 밖에서 400을 돌려줘 메신저 크롤러가 읽을 수 없다(2026-12-17 확인).
-- 그래서 기본값은 이 공개 레포 main의 raw 주소(`https://raw.githubusercontent.com/L-U-Ready/appsintoss-money-top/main/assets/og/money-top-og-1200x600.png`)이고, 다른 CDN에 올렸으면 `VITE_SHARE_OG_IMAGE_URL`로 바꾼다. PR이 main에 머지된 뒤부터 주소가 살아난다.
+- 출시 값: `VITE_SHARE_OG_IMAGE_URL=https://raw.githubusercontent.com/L-U-Ready/appsintoss-og/main/og/money-top.png` (공개 OG 저장소, 200 확인). `.env`가 비면 코드 기본값인 이 레포 main의 `assets/og/money-top-og-1200x600.png` raw 주소를 쓴다.
 - `ogImageUrl`은 토스앱 Android 5.240.0 / iOS 5.239.0 이상에서만 적용된다. 메신저는 미리보기를 캐시하므로 이미지를 바꾸면 카카오 공유 디버거로 캐시를 지운다.
 
-### 기능성 알림 템플릿 제안 (콘솔 스마트 발송 등록은 담당 봇)
+### 기능성 알림 (콘솔 등록 완료, 2026-12-17)
 
-- 제목: `오늘의 은동전이 모였어요`
-- 본문: `#{이름}님, 동전쌓기에 은동전이 모여 있어요. 들어와서 받으면 탑이 한 층 올라가요.`
-- 성격: 서비스 이용 상태 리마인더(기능성). 혜택·이벤트·포인트 지급 같은 광고성 표현을 넣지 않는다. 변수는 이름만.
-- 발송 주기: 하루 1회, 저녁 7시, 알림에 동의한 사용자에게. 은동전은 5분마다 쌓이고 12시간치까지 모이므로 하루 한 번이면 항상 사실인 문구다. 앱 카드의 약속('하루 한 번, 모인 은동전과 출석을 알려 드려요')과 같다.
-- 템플릿 코드를 `.env`의 `VITE_NOTIFICATION_TEMPLATE_CODE`에 넣고 다시 빌드하면 카드가 나타난다.
+- 템플릿 코드: `money-top-daily-coin` → `.env`의 `VITE_NOTIFICATION_TEMPLATE_CODE` (알림 동의문도 콘솔에 등록됨)
+- 제목: `은동전 도착`
+- 본문: `오늘의 은동전이 모여 있어요.`
+- 발송: 매일 19:00, 알림에 동의한 사용자에게. 이용 상태 리마인더(기능성)이고 광고성 표현은 넣지 않는다.
+- 앱 동의 카드: '은동전이 모이면 알려 드릴까요? / 매일 저녁 7시에 모인 은동전을 알려 드려요.' (발송 문구·시간과 맞춘다. 문구나 시간을 바꾸면 카드도 같이 바꾼다)
 
 ## 광고 배치
 

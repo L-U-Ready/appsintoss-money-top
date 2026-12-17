@@ -364,7 +364,7 @@ export default function App() {
 
     closeGrowthPrompt('notification', outcome);
     if (outcome === 'agreed') {
-      setToast({ title: '알림을 켰어요', description: '하루 한 번 모인 은동전을 알려 드릴게요.' });
+      setToast({ title: '알림을 켰어요', description: '매일 저녁 7시에 모인 은동전을 알려 드릴게요.' });
     }
   };
 
@@ -760,7 +760,7 @@ export default function App() {
         <GrowthCard
           icon={<Bell size={22} />}
           title="은동전이 모이면 알려 드릴까요?"
-          description="하루 한 번, 모인 은동전과 출석을 알려 드려요."
+          description="매일 저녁 7시에 모인 은동전을 알려 드려요."
           onClose={() => closeGrowthPrompt('notification', 'close')}
           primary={{
             label: '알림 받기',
